@@ -663,6 +663,9 @@ public struct ControlDecoders: Sendable, Equatable, Codable {
     /// counts them.
     public var recordCount: Int
     public var rows: [String]
+    /// How many of the log's rows are drawn as continuations of the row above them
+    /// (`DecoderPages.continuations`): a long transmission's pieces after the first.
+    public var continuations: Int
     /// Whether the log follows its newest record (false once the person scrolled up, until they
     /// are back at the bottom), and the jump button's words while it shows: `3 new`, `Latest`.
     public var logFollowing: Bool
@@ -698,7 +701,8 @@ public struct ControlDecoders: Sendable, Equatable, Codable {
     public var watches: [String]
 
     enum CodingKeys: String, CodingKey {
-        case decoder, listed, tab, tabs, state, detail, placement, rows, transmitters, alerts
+        case decoder, listed, tab, tabs, state, detail, placement, rows, continuations, transmitters
+        case alerts
         case notice, header, watches
         case tableHeads = "table_heads"
         case tableRows = "table_rows"
@@ -724,8 +728,9 @@ public struct ControlDecoders: Sendable, Equatable, Codable {
         tableHeads: [String] = [], tableRows: [String] = [], kindColumn: String? = nil,
         watches: [String] = [], transmitterCount: Int = 0, mapFollowing: Bool = true,
         logFollowing: Bool = true, logJump: String? = nil, nameColumn: Bool = false,
-        rawBytes: Int? = nil
+        rawBytes: Int? = nil, continuations: Int = 0
     ) {
+        self.continuations = continuations
         self.nameColumn = nameColumn
         self.rawBytes = rawBytes
         self.logFollowing = logFollowing
@@ -767,6 +772,7 @@ public struct ControlDecoders: Sendable, Equatable, Codable {
         try c.encode(startEnabled, forKey: .startEnabled)
         try c.encode(recordCount, forKey: .recordCount)
         try c.encode(rows, forKey: .rows)
+        try c.encode(continuations, forKey: .continuations)
         try c.encode(transmitters, forKey: .transmitters)
         try c.encode(selectedTransmitter, forKey: .selectedTransmitter)
         try c.encode(transmitterCount, forKey: .transmitterCount)

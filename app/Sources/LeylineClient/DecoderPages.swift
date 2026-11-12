@@ -238,6 +238,32 @@ public enum DecoderPages {
             kind: entries.contains { !$0.record.kind.isEmpty })
     }
 
+    /// The records the log draws as continuations of the row above them, by id: a record with the
+    /// FLAG field `continues` (a piece of one transmission cut at the decoder's `max_segment_ms`,
+    /// speech's today) whose row above is the piece before it, the same job's record one `seq`
+    /// earlier. Such a row leaves its time out and sits closer, so a long transmission reads as
+    /// one paragraph. A piece whose predecessor is not the row above (it fell off the log's limit,
+    /// or another job's record came between) is drawn as a row of its own. `entries` are newest
+    /// first, as `RecordLog` holds them.
+    public static func continuations(_ entries: [RecordEntry]) -> Set<String> {
+        var out: Set<String> = []
+        for (above, e) in zip(entries.dropFirst(), entries)
+        where e.record.fields["continues"]?.flag == true
+            && above.record.jobID == e.record.jobID && above.record.seq + 1 == e.record.seq
+        {
+            out.insert(e.id)
+        }
+        return out
+    }
+
+    /// A log row's tooltip: the time a continuation does not show, and why a time is faint.
+    public static func logRowHelp(_ entry: RecordEntry, continuation: Bool) -> String {
+        let undated = "No anchor dates this record: the time is when it reached the window"
+        guard continuation else { return entry.dated ? "" : undated }
+        let time = clock(entry.at) + ", continuing the record above"
+        return entry.dated ? time : time + ". " + undated
+    }
+
     /// Whether the inspector offers a record's Raw group: not with no bytes, and not when the
     /// bytes are UTF-8 for exactly a line it already shows, the summary or a field's value as
     /// printed (speech's raw is its transcript, which the summary is). Binary payloads (APRS,

@@ -480,6 +480,7 @@ struct DecoderLogRows: View {
     var body: some View {
         let d = session.decoders
         let n = entries.count
+        let continuations = DecoderPages.continuations(entries)
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(entries.reversed().enumerated()), id: \.element.id) { j, e in
@@ -487,7 +488,8 @@ struct DecoderLogRows: View {
                         entry: e, name: d.name(of: e.record.deviceID),
                         summary: d.summary(e.record), nameShown: nameShown,
                         kindWidth: kindWidth,
-                        selected: d.selectedRecord == e.id
+                        selected: d.selectedRecord == e.id,
+                        continuation: continuations.contains(e.id)
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { d.selectedRecord = e.id }
@@ -570,7 +572,9 @@ struct LogJumpButton: View {
 }
 
 /// One record: `19:42:31  N0CALL-3  position  37.8717N 122.2633W # fill-in digipeater`. The time
-/// is `inkFaint` when no anchor dated it and it is when the record reached the window.
+/// is `inkFaint` when no anchor dated it and it is when the record reached the window. A
+/// continuation (`DecoderPages.continuations`) leaves the time to its tooltip and is a shorter
+/// row, so the pieces of one transmission read as one paragraph.
 struct DecoderLogRow: View {
     let entry: RecordEntry
     let name: String
@@ -580,12 +584,17 @@ struct DecoderLogRow: View {
     /// The kind column's width, the longest kind's in the log; nil while no record has a kind.
     let kindWidth: CGFloat?
     let selected: Bool
+    var continuation = false
 
     var body: some View {
         HStack(spacing: Theme.Layout.logColumnGap) {
-            Text(DecoderPages.clock(entry.at)).font(Theme.Font.value)
-                .foregroundStyle(entry.dated ? Theme.inkMuted : Theme.inkFaint)
-                .frame(width: Theme.Layout.decoderTimeWidth, alignment: .leading)
+            if continuation {
+                Color.clear.frame(width: Theme.Layout.decoderTimeWidth, height: 1)
+            } else {
+                Text(DecoderPages.clock(entry.at)).font(Theme.Font.value)
+                    .foregroundStyle(entry.dated ? Theme.inkMuted : Theme.inkFaint)
+                    .frame(width: Theme.Layout.decoderTimeWidth, alignment: .leading)
+            }
             if nameShown {
                 Text(name.isEmpty ? "—" : name).font(Theme.Font.label)
                     .foregroundStyle(Theme.inkSecondary).lineLimit(1)
@@ -600,11 +609,12 @@ struct DecoderLogRow: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.Layout.pageInset)
-        .frame(height: Theme.Layout.decoderRowHeight)
-        .background(selected ? Theme.raised : Color.clear)
-        .help(
-            entry.dated ? "" : "No anchor dates this record: the time is when it reached the window"
+        .frame(
+            height: continuation
+                ? Theme.Layout.decoderContinuationRowHeight : Theme.Layout.decoderRowHeight
         )
+        .background(selected ? Theme.raised : Color.clear)
+        .help(DecoderPages.logRowHelp(entry, continuation: continuation))
     }
 }
 

@@ -257,6 +257,52 @@ final class DecoderPagesTests: XCTestCase {
             DecoderPages.LogColumns(name: false, kind: true))
     }
 
+    /// A record flagged `continues` is drawn as a continuation only under the piece before it:
+    /// the same job's record one seq earlier. Newest first, as the log holds them.
+    func testAContinuationIsAContinuingRecordUnderThePieceBeforeIt() {
+        func entry(_ id: String, job: String = "job_a", seq: UInt64, continues: Bool = false)
+            -> RecordEntry
+        {
+            var r = Leyline_V1_DecodeRecord()
+            r.recordID = id
+            r.jobID = job
+            r.seq = seq
+            if continues { r.fields["continues"] = .with { $0.flag = true } }
+            return RecordEntry(record: r, at: Date(timeIntervalSince1970: 0), dated: true)
+        }
+        let log = [
+            entry("f", seq: 7, continues: true),  // its piece before, seq 6, is not in the log
+            entry("e", job: "job_b", seq: 5, continues: true),  // another job's record above
+            entry("d", seq: 5, continues: true),
+            entry("c", seq: 4, continues: true),
+            entry("b", seq: 3),
+            entry("a", seq: 2, continues: true),  // the oldest: no row above it
+        ]
+        XCTAssertEqual(DecoderPages.continuations(log), ["c", "d"])
+        XCTAssertEqual(DecoderPages.continuations([]), [])
+    }
+
+    func testAContinuationsTimeIsInItsTooltip() {
+        var r = Leyline_V1_DecodeRecord()
+        r.recordID = "a"
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        let at = cal.date(
+            from: DateComponents(year: 2026, month: 11, day: 12, hour: 19, minute: 42, second: 11))!
+        let dated = RecordEntry(record: r, at: at, dated: true)
+        XCTAssertEqual(
+            DecoderPages.logRowHelp(dated, continuation: true),
+            "19:42:11, continuing the record above")
+        XCTAssertEqual(DecoderPages.logRowHelp(dated, continuation: false), "")
+        let undated = RecordEntry(record: r, at: at, dated: false)
+        XCTAssertEqual(
+            DecoderPages.logRowHelp(undated, continuation: false),
+            "No anchor dates this record: the time is when it reached the window")
+        XCTAssertTrue(
+            DecoderPages.logRowHelp(undated, continuation: true).hasPrefix(
+                "19:42:11, continuing the record above. No anchor"))
+    }
+
     /// Raw is left out when its bytes are the UTF-8 of a line already shown; binary stays.
     func testRawThatRepeatsAShownLineIsLeftOut() {
         let text = "N0CALL-2, checking in from the north side, no traffic."

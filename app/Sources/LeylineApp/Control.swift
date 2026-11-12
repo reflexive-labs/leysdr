@@ -631,6 +631,7 @@ import LeylineClient
                 let head = [who, e.record.kind].filter { !$0.isEmpty }.joined(separator: " ")
                 return "\(head): \(d.summary(e.record))"
             }
+            out.continuations = DecoderPages.continuations(d.records.entries).count
             out.transmitters = d.listedTransmitters.map { d.name(of: $0.deviceID) }
             out.transmitterCount = d.table.entities.count
             out.mapFollowing = d.framing.following

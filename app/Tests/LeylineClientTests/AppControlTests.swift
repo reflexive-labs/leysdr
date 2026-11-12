@@ -230,7 +230,8 @@ final class AppControlTests: XCTestCase {
         XCTAssertEqual(
             d.keys.sorted(),
             [
-                "alerts", "decoder", "detail", "header", "kind_column", "listed", "log_following",
+                "alerts", "continuations", "decoder", "detail", "header", "kind_column", "listed",
+                "log_following",
                 "log_jump", "map_following", "name_column", "notice", "placement", "raw_bytes",
                 "record_count", "rows",
                 "selected_transmitter",

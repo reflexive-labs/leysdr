@@ -2030,13 +2030,16 @@ scenes:
       - {cmd: press, identifier: decoders.page.stop}
 
   # A speech record in the Decoders inspector on scene_net, transcribed by the scripted engine
-  # (speech): `ley decode speech` keeps a job until two overs are heard. The log reads oldest
-  # first, so the newest over is the bottom row (decoders.record.0); its inspector has the over's
-  # words as its line and does not list the text field again under Fields, a field's label has
-  # its name and description as its tooltip with no footnote under it, and there is no Raw group,
-  # since the raw bytes are only the transcript's UTF-8. No record has a transmitter or a kind,
-  # so the log has neither column and each line starts beside its time. No tree is kept: the
-  # inspector's job id is new each run.
+  # (speech): `ley decode speech` keeps a job until three records are heard. The first over is
+  # 12 s, longer than speech's 8 s limit, so it comes as two pieces, the second flagged
+  # `continues`, and the second over is the third record. The log reads oldest first, so the
+  # newest is the bottom row (decoders.record.0) and the second piece is decoders.record.1, drawn
+  # as a continuation: no time, a shorter row, its time in its tooltip. Its inspector has the
+  # piece's words as its line and does not list the text field again under Fields, a field's
+  # label has its name and description as its tooltip with no footnote under it, and there is
+  # no Raw group, since the raw bytes are only the transcript's UTF-8. No record has a
+  # transmitter or a kind, so the log has neither column and each line starts beside its time.
+  # No tree is kept: the inspector's job id is new each run.
   - name: decoders-speech
     covers: [DecoderInspector.swift, DecodersView.swift, DecoderPages.swift]
     threshold: 1.5
@@ -2044,7 +2047,7 @@ scenes:
     clock: "19:42"
     speech: {script: ../../site/shots/net-speech.txt}
     steps:
-      - ley: [decode, speech, --freq, "147.18", --job, --count, "2"]
+      - ley: [decode, speech, --freq, "147.18", --job, --count, "3"]
       - ley: [jobs, cancel, job_]
     stage:
       place: decoders
@@ -2053,8 +2056,9 @@ scenes:
       decoder_tab: log
       settle: 2
     app:
-      - {cmd: state, expect: {place: decoders, decoders.decoder: speech, decoders.record_count: 2, decoders.log_following: true, decoders.log_jump: null}}
-      - {cmd: press, identifier: decoders.record.0}
+      - {cmd: state, expect: {place: decoders, decoders.decoder: speech, decoders.record_count: 3, decoders.continuations: 1, decoders.log_following: true, decoders.log_jump: null}}
+      - {cmd: hover, identifier: decoders.record.1, expect: {tooltip: "19:42:09, continuing the record above"}}
+      - {cmd: press, identifier: decoders.record.1}
       - {cmd: hover, identifier: decoders.inspector.field.model.name, expect: {tooltip: "model: the model that produced the text"}}
       - {cmd: state, expect: {decoders.name_column: false, decoders.kind_column: null, decoders.raw_bytes: null}}
       - {cmd: snapshot, name: record}

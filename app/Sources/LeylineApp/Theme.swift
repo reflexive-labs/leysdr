@@ -506,6 +506,9 @@ extension Theme.Layout {
     static let decoderHeaderIcon: CGFloat = 16
     /// The log's rows: the time, the transmitter and the kind columns before the summary.
     static let decoderRowHeight: CGFloat = 22
+    /// A log row that continues the one above it (`DecoderPages.continuations`): the line's
+    /// own height and a little, so the pieces of one transmission sit as lines of a paragraph.
+    static let decoderContinuationRowHeight: CGFloat = 17
     static let decoderTimeWidth: CGFloat = 64
     static let decoderNameWidth: CGFloat = 132
     /// The kind column's widest: a kind longer than this is cut.
