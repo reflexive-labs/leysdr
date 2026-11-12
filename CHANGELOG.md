@@ -5,6 +5,17 @@ What changed for someone using Leyline, newest first. Each released version has 
 
 ## Unreleased
 
+- **Speech reads as it is spoken.** A long transmission is cut into pieces of at most 8 s
+  instead of 30 s, so its words reach the Decoders log a sentence or two at a time rather than when
+  it ends. The cut still falls at the quietest moment of the last quarter before each 8 s, which
+  also stops the slivers of a tenth of a second a short limit used to cut. Each piece is
+  transcribed with the last words of the piece before it as context, so a sentence cut in two
+  reads on; no audio is sent twice, and the minutes `ley transcribe` and `ley decode` count are the
+  same.
+- **A long transmission is one paragraph in the Decoders log.** A record that continues the one
+  above it leaves its time blank (hold the pointer over it to see it) and sits closer, so the
+  pieces read as one running text. Each piece is still its own row to select.
+
 ## 0.3.2 (2026-11-12)
 
 - **Fixed: a failing radio was opened again and again.** A dongle that stopped answering (empty

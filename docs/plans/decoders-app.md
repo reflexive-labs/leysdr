@@ -376,3 +376,9 @@ manifest, with no app work.
   signed, hardened build on a second Mac (`../dev/release-checklist.md`), and whether an offline
   tile set is worth having for a Mac with no network, since a tile request tells Apple roughly
   where the map is looking.
+- **Streaming transcription.** Speech now arrives a piece of at most 8 s at a time, each piece
+  prompted with the words before it (`../design/ai.md`, "A segment has a maximum length").
+  Word-by-word text as it is spoken, through OpenAI's realtime transcription (gpt-4o-transcribe),
+  would need a STREAM decoder input for speech, so the plugin hears audio as it comes rather than
+  a segment at a time, and records that can be revised in place, since a streaming model rewrites
+  its last words as it hears more and records are immutable today. Not built.
