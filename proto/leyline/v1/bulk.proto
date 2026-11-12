@@ -188,6 +188,11 @@ message Frame {
   uint64 center_hz = 7;
   uint64 span_hz = 8;
   uint64 tuning_generation = 9;
+  // Set only on a SEGMENT_START: the segment carries on the one before it, one transmission cut
+  // at DecoderInput.max_segment_ms (decode.proto), on the sample where that one ended. The record
+  // from it carries the FLAG field `continues`, which the daemon sets; this tells the plugin
+  // before it decodes, so a speech engine can be given the words before the cut as context.
+  bool continues = 10;
 }
 
 enum SegmentMark { SEGMENT_MARK_UNSPECIFIED = 0; SEGMENT_START = 1; SEGMENT_END = 2; }

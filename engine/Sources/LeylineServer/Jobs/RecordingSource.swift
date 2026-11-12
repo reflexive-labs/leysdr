@@ -157,7 +157,7 @@ struct RecordingSource: Sendable {
                     let quiet = QuietFinder(part: part, audioRate: Double(manifest.sampleRate))
                     defer { quiet.close() }
                     spans = Segmenter.limit(spans, maxSamples: maxSamples,
-                                            lookback: UInt64(Double(Segmenter.quietLookbackMs) * perMs),
+                                            lookback: UInt64(Double(Segmenter.lookbackMs(input.maxSegmentMs)) * perMs),
                                             quietest: quiet.find)
                 }
                 // A part with no openings has no over to index: its pieces are numbered in order.
@@ -328,7 +328,10 @@ struct RecordingSource: Sendable {
                     // the plugin stamps from it lands where the cut was made.
                     frame.time.sampleIndex = first ? item.span.start : source.sample(at: at, in: part)
                     frame.payload = payload
-                    if first, source.segmented { frame.segment = .segmentStart }
+                    if first, source.segmented {
+                        frame.segment = .segmentStart
+                        frame.continues = item.span.continues
+                    }
                     if first, let from = gapFrom, from < frame.time.sampleIndex {
                         frame.gap.fromSample = from
                         frame.gap.toSample = frame.time.sampleIndex

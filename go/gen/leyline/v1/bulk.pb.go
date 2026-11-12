@@ -1177,8 +1177,13 @@ type Frame struct {
 	CenterHz         uint64 `protobuf:"varint,7,opt,name=center_hz,json=centerHz,proto3" json:"center_hz,omitempty"`
 	SpanHz           uint64 `protobuf:"varint,8,opt,name=span_hz,json=spanHz,proto3" json:"span_hz,omitempty"`
 	TuningGeneration uint64 `protobuf:"varint,9,opt,name=tuning_generation,json=tuningGeneration,proto3" json:"tuning_generation,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Set only on a SEGMENT_START: the segment carries on the one before it, one transmission cut
+	// at DecoderInput.max_segment_ms (decode.proto), on the sample where that one ended. The record
+	// from it carries the FLAG field `continues`, which the daemon sets; this tells the plugin
+	// before it decodes, so a speech engine can be given the words before the cut as context.
+	Continues     bool `protobuf:"varint,10,opt,name=continues,proto3" json:"continues,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Frame) Reset() {
@@ -1272,6 +1277,13 @@ func (x *Frame) GetTuningGeneration() uint64 {
 		return x.TuningGeneration
 	}
 	return 0
+}
+
+func (x *Frame) GetContinues() bool {
+	if x != nil {
+		return x.Continues
+	}
+	return false
 }
 
 type StreamRef struct {
@@ -1385,7 +1397,7 @@ const file_leyline_v1_bulk_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
 	"\tslot_size\x18\x02 \x01(\rR\bslotSize\x12\x1d\n" +
 	"\n" +
-	"slot_count\x18\x03 \x01(\rR\tslotCount\"\xb5\x02\n" +
+	"slot_count\x18\x03 \x01(\rR\tslotCount\"\xd3\x02\n" +
 	"\x05Frame\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12*\n" +
@@ -1395,7 +1407,9 @@ const file_leyline_v1_bulk_proto_rawDesc = "" +
 	"\asegment\x18\x06 \x01(\x0e2\x17.leyline.v1.SegmentMarkR\asegment\x12\x1b\n" +
 	"\tcenter_hz\x18\a \x01(\x04R\bcenterHz\x12\x17\n" +
 	"\aspan_hz\x18\b \x01(\x04R\x06spanHz\x12+\n" +
-	"\x11tuning_generation\x18\t \x01(\x04R\x10tuningGeneration\"(\n" +
+	"\x11tuning_generation\x18\t \x01(\x04R\x10tuningGeneration\x12\x1c\n" +
+	"\tcontinues\x18\n" +
+	" \x01(\bR\tcontinues\"(\n" +
 	"\tStreamRef\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId*c\n" +
 	"\n" +

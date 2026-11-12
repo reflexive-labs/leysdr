@@ -210,8 +210,9 @@ func writeLastAndSleep(frame: Leyline_V1_Frame, seq: UInt64) -> Never {
 /// segment), `lead` (those the START said were dropped before it), `text` ("segment N"), `rate`
 /// (the descriptor's audio rate), `outside` (frames that arrived with no segment open, which the
 /// daemon must never send), `crossings` (how often the audio crossed zero, which puts a tone's
-/// pitch at crossings / 2 / seconds) and `deviation` (the descriptor's full-scale deviation, which
-/// names the channel's mode).
+/// pitch at crossings / 2 / seconds), `deviation` (the descriptor's full-scale deviation, which
+/// names the channel's mode) and `told_continues` (1 when the START said the segment continues the
+/// one before, `Frame.continues`).
 let segmented = ProcessInfo.processInfo.environment["FAKE_DECODER_SEGMENTS"] == "1"
 
 struct OpenSegment {
@@ -222,6 +223,7 @@ struct OpenSegment {
     var last: Float = 0
     var gap: Int64 = 0
     var lead: Int64 = 0
+    var continues = false
 
     mutating func take(_ frame: Leyline_V1_Frame) {
         if frame.hasGap, frame.gap.toSample > frame.gap.fromSample {
@@ -246,7 +248,7 @@ func runSegmented() -> Never {
         guard let frame = try? Leyline_V1_Frame(serializedBytes: bytes) else { exit(2) }
         switch frame.segment {
         case .segmentStart:
-            open = OpenSegment(time: frame.time, frames: 1)
+            open = OpenSegment(time: frame.time, frames: 1, continues: frame.continues)
             open!.take(frame)
         case .segmentEnd:
             guard let done = open else {
@@ -276,6 +278,7 @@ func runSegmented() -> Never {
             rec.fields["stored"] = field(descriptor.stored ? 1 : 0)
             rec.fields["crossings"] = field(done.crossings)
             rec.fields["deviation"] = field(Int64(descriptor.audio.fullScaleDeviationHz))
+            rec.fields["told_continues"] = field(done.continues ? 1 : 0)
             var text = Leyline_V1_FieldValue()
             text.text = "segment \(count)"
             rec.fields["text"] = text

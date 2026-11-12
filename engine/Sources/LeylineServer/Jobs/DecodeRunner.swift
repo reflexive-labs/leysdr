@@ -29,7 +29,7 @@ actor DecodeRunner {
     /// line as its detail, kept or not (`plugin.RefuseInput` in the Go SDK).
     static let inputRefusedExitStatus: Int32 = 3
     /// How long a SEGMENTED frame waits for room in a full pipe before it is dropped, in seconds.
-    /// The segmenter holds the last `Segmenter.quietLookbackMs` of an open segment back for the cut
+    /// The segmenter holds the last `Segmenter.lookbackMs` of an open segment back for the cut
     /// at `max_segment_ms` and lets it go at once, more than a pipe holds, so a plugin that is
     /// reading but was not scheduled for a moment would lose audio the daemon has in hand. Less
     /// than the 0.68 s the channel's audio ring holds, so one wait never also overflows it; once a
@@ -710,6 +710,7 @@ actor DecodeRunner {
         frame.time.captureID = capture.string
         frame.time.sampleIndex = piece.time
         frame.segment = piece.mark
+        if piece.mark == .segmentStart { frame.continues = piece.continues }
         frame.payload = piece.floats.withUnsafeBytes { Data($0) }
         let gap = [wire.lost, piece.gap].compactMap { $0 }
         if piece.mark != .segmentEnd, let from = gap.map(\.lowerBound).min(), let to = gap.map(\.upperBound).max() {

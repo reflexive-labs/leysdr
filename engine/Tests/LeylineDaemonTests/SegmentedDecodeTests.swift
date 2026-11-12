@@ -723,9 +723,9 @@ final class SegmentedDecodeTests: XCTestCase {
             for d in [plugins, recordings] { try? FileManager.default.removeItem(atPath: d) }
         }
         try writeSegmentedPlugin(in: plugins, maxSegmentMs: 8000)
-        // No openings: a continuous recording. 200 ms of silence at 5 s, inside the 5 s before the
-        // first limit at 8 s.
-        let id = try await writeRecording(in: recordings, opens: [[], []], quiet: [5.0])
+        // No openings: a continuous recording. 200 ms of silence at 6.5 s, inside the 2 s before
+        // the first limit at 8 s.
+        let id = try await writeRecording(in: recordings, opens: [[], []], quiet: [6.5])
         try await withDaemon(decoderSearchPath: [plugins], recordingsPath: recordings) { c in
             let started = try await self.startDecode(c, self.sourceConfig(id, keep: true))
             let done = try await self.waitForEnd(c, started.jobID)
@@ -734,12 +734,14 @@ final class SegmentedDecodeTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(got.count, 8, "60 s in pieces of at most 8 s")
             self.assertContiguous(got, captureRate: Double(Self.captureRate), maxSeconds: 8)
             XCTAssertEqual(got.first?.time.sampleIndex, 0, "from the recording's first sample")
-            XCTAssertEqual(got.dropFirst().first?.time.sampleIndex, self.capture(5.1), "the first cut is the middle of the silence")
+            XCTAssertEqual(got.dropFirst().first?.time.sampleIndex, self.capture(6.6), "the first cut is the middle of the silence")
             let total = got.reduce(Int64(0)) { $0 + self.integer($1, "samples") }
             XCTAssertEqual(total, Int64(60 * Self.audioRate), "every minute of the recording is sent, once")
             XCTAssertNil(got.first?.fields["continues"], "the first piece starts the transmission")
             XCTAssertTrue(got.dropFirst().allSatisfy { $0.fields["continues"]?.flag == true },
                           "every later piece continues it, the first of the second part included")
+            XCTAssertEqual(got.map { self.integer($0, "told_continues") }, [0] + Array(repeating: 1, count: got.count - 1),
+                           "the plugin is told so on each START, before it decodes")
             for part in 1...2 {
                 let inPart = got.filter { $0.clipUri == "ley://recordings/\(id)/\(part)" }
                 XCTAssertEqual(inPart.map(\.over), (0..<inPart.count).map { UInt32($0 + 1) }, "a part with no openings numbers its pieces")
@@ -768,6 +770,7 @@ final class SegmentedDecodeTests: XCTestCase {
             XCTAssertEqual(long.first?.time.sampleIndex, self.capture(1.5))
             XCTAssertNil(long.first?.fields["continues"])
             XCTAssertTrue(long.dropFirst().allSatisfy { $0.fields["continues"]?.flag == true })
+            XCTAssertEqual(long.map { self.integer($0, "told_continues") }, [0, 1, 1, 1])
             let short = got.filter { $0.over != 1 || $0.clipUri != first }
             XCTAssertEqual(short.map(\.over), [2, 1], "the overs under the limit are as before")
             XCTAssertTrue(short.allSatisfy { $0.fields["continues"] == nil })
@@ -816,6 +819,8 @@ final class SegmentedDecodeTests: XCTestCase {
             self.assertContiguous(run, captureRate: rate, maxSeconds: 2, slackSamples: UInt64(rate / 8000))
             XCTAssertTrue(run.allSatisfy { $0.clipUri == run[0].clipUri && $0.over == run[0].over },
                           "the pieces share the over of the clip that holds them")
+            XCTAssertEqual(run.map { self.integer($0, "told_continues") }, [0] + Array(repeating: 1, count: run.count - 1),
+                           "the plugin is told on each START whether it continues the segment before")
         }
     }
 

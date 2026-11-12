@@ -692,6 +692,12 @@ public nonisolated struct Leyline_V1_Frame: Sendable {
 
   public var tuningGeneration: UInt64 = 0
 
+  /// Set only on a SEGMENT_START: the segment carries on the one before it, one transmission cut
+  /// at DecoderInput.max_segment_ms (decode.proto), on the sample where that one ended. The record
+  /// from it carries the FLAG field `continues`, which the daemon sets; this tells the plugin
+  /// before it decodes, so a speech engine can be given the words before the cut as context.
+  public var continues: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1284,7 +1290,7 @@ nonisolated extension Leyline_V1_ShmRing: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Leyline_V1_Frame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Frame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{1}seq\0\u{1}time\0\u{1}gap\0\u{1}payload\0\u{1}segment\0\u{3}center_hz\0\u{3}span_hz\0\u{3}tuning_generation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{1}seq\0\u{1}time\0\u{1}gap\0\u{1}payload\0\u{1}segment\0\u{3}center_hz\0\u{3}span_hz\0\u{3}tuning_generation\0\u{1}continues\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1301,6 +1307,7 @@ nonisolated extension Leyline_V1_Frame: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 7: try { try decoder.decodeSingularUInt64Field(value: &self.centerHz) }()
       case 8: try { try decoder.decodeSingularUInt64Field(value: &self.spanHz) }()
       case 9: try { try decoder.decodeSingularUInt64Field(value: &self.tuningGeneration) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.continues) }()
       default: break
       }
     }
@@ -1338,6 +1345,9 @@ nonisolated extension Leyline_V1_Frame: SwiftProtobuf.Message, SwiftProtobuf._Me
     if self.tuningGeneration != 0 {
       try visitor.visitSingularUInt64Field(value: self.tuningGeneration, fieldNumber: 9)
     }
+    if self.continues != false {
+      try visitor.visitSingularBoolField(value: self.continues, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1351,6 +1361,7 @@ nonisolated extension Leyline_V1_Frame: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.centerHz != rhs.centerHz {return false}
     if lhs.spanHz != rhs.spanHz {return false}
     if lhs.tuningGeneration != rhs.tuningGeneration {return false}
+    if lhs.continues != rhs.continues {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -251,7 +251,7 @@ final class SegmenterTests: XCTestCase {
     }
 
     func testASquelchThatNeverClosesIsCutAtTheLimitAtAQuietPointWithNothingLost() {
-        // 8 s limit, so the quiet point is looked for in the 5 s before each limit.
+        // 8 s limit, so the quiet point is looked for in the 2 s before each limit.
         var s = Segmenter(preRollMs: 100, hangMs: 100, captureRateHz: 10_000, audioRateHz: 1_000, maxSegmentMs: 8000,
                           heardSlack: 0)
         s.hear(.meter(open: true, at: 0))
@@ -264,13 +264,96 @@ final class SegmenterTests: XCTestCase {
         assertContiguous(got.spans, max: 80_000, expected: expected)
         XCTAssertEqual(got.spans.first?.start, 0)
         XCTAssertEqual(got.spans.first?.end, 66_000, "the first cut is the middle of the silence, 6.6 s")
-        // From 6.6 s the audio only gets louder, so the quietest 200 ms in the 5 s before the
-        // limit at 14.6 s is the first of them, 9.6 to 9.8 s.
-        XCTAssertEqual(got.spans.dropFirst().first?.end, 97_000)
+        // From 6.6 s the audio only gets louder, so the quietest 200 ms in the 2 s before the
+        // limit at 14.6 s is the first of them, 12.6 to 12.8 s.
+        XCTAssertEqual(got.spans.dropFirst().first?.end, 127_000)
         XCTAssertGreaterThanOrEqual(got.spans.count, 4)
         XCTAssertEqual(s.segment(at: 0)?.continues, false, "the first piece starts the transmission")
         XCTAssertEqual(s.segment(at: 66_000)?.continues, true, "every piece after it continues it")
-        XCTAssertEqual(s.segment(at: 97_000)?.continues, true)
+        XCTAssertEqual(s.segment(at: 127_000)?.continues, true)
+    }
+
+    func testAStartSaysWhetherItContinuesTheSegmentBefore() {
+        var s = Segmenter(preRollMs: 100, hangMs: 100, captureRateHz: 10_000, audioRateHz: 1_000, maxSegmentMs: 8000,
+                          heardSlack: 0)
+        s.hear(.meter(open: false, at: 0))
+        s.hear(.squelch(open: true, at: 5000))
+        s.hear(.squelch(open: false, at: 200_000))
+        s.hear(.squelch(open: true, at: 230_000))
+        s.hear(.squelch(open: false, at: 240_000))
+        s.hear(.meter(open: false, at: 260_000))
+        push(&s, from: 0, to: 260_000, value: loudWithOneDip)
+        let starts = s.release().filter { $0.mark == .segmentStart }
+        XCTAssertGreaterThanOrEqual(starts.count, 4)
+        XCTAssertEqual(starts.first?.continues, false, "the transmission's first piece")
+        XCTAssertTrue(starts.dropFirst().dropLast().allSatisfy(\.continues), "the pieces cut at the limit")
+        XCTAssertEqual(starts.last?.continues, false, "the next transmission starts afresh")
+    }
+
+    func testTheLookbackIsAQuarterOfTheLimitAtMostFiveSeconds() {
+        XCTAssertEqual(Segmenter.lookbackMs(8000), 2000)
+        XCTAssertEqual(Segmenter.lookbackMs(12_000), 3000)
+        XCTAssertEqual(Segmenter.lookbackMs(20_000), 5000)
+        XCTAssertEqual(Segmenter.lookbackMs(30_000), 5000)
+        XCTAssertEqual(Segmenter.lookbackMs(0), 0)
+    }
+
+    /// Speech-shaped audio: a 150 ms pause every 700 ms and a quieter 60 ms at the start of every
+    /// second.
+    private func pausing(_ i: UInt64) -> Float {
+        if i % 1000 < 60 { return 0.001 }
+        return i % 700 < 150 ? 0.01 : Float(i % 97 + 1)
+    }
+
+    /// Loud audio, louder as it goes, with 200 ms of silence 0.2 s in: the quietest point of any
+    /// stretch that reaches back to the start of the transmission.
+    private func dipAtTheStart(_ i: UInt64) -> Float {
+        (200..<400).contains(i) ? 0 : Float(i + 1)
+    }
+
+    /// The pieces of one transmission `limitMs` long five times over, cut live and stored: the
+    /// live segmenter's pieces that ended, and every stored piece.
+    private func pieces(limitMs: UInt32, value: @escaping (UInt64) -> Float)
+        -> (live: [(start: UInt64, end: UInt64, samples: [Float])], stored: [Segmenter.Span])
+    {
+        let maxSamples = UInt64(limitMs) * 10
+        let length = maxSamples * 5
+        var s = Segmenter(preRollMs: 100, hangMs: 100, captureRateHz: 10_000, audioRateHz: 1_000, maxSegmentMs: limitMs,
+                          heardSlack: 0)
+        s.hear(.meter(open: true, at: 0))
+        s.hear(.meter(open: true, at: length))
+        push(&s, from: 0, to: length, value: value)
+        let stored = Segmenter.limit([.init(start: 0, end: length, over: 1)], maxSamples: maxSamples,
+                                     lookback: UInt64(Segmenter.lookbackMs(limitMs)) * 10) { range in
+            let audio = (range.lowerBound / 10..<range.upperBound / 10).map(value)
+            return Segmenter.quietest(audio[...], window: 200).map { range.lowerBound + UInt64($0) * 10 }
+        }
+        return (segments(s.release()).spans, stored)
+    }
+
+    /// The defect of a lookback that covered the whole segment: a quiet stretch just after the
+    /// start made the cut there, a sliver of a piece. No piece is now shorter than three quarters
+    /// of the limit, but a transmission's last, live or stored, and both paths cut alike.
+    func testNoPieceButTheLastIsShorterThanThreeQuartersOfTheLimit() {
+        let cases: [(UInt32, (UInt64) -> Float)] = [
+            (2000, dipAtTheStart), (4000, dipAtTheStart),
+            (2000, pausing), (4000, pausing), (8000, pausing), (30_000, pausing),
+        ]
+        for (limitMs, value) in cases {
+            let maxSamples = UInt64(limitMs) * 10
+            let (live, stored) = pieces(limitMs: limitMs, value: value)
+            XCTAssertGreaterThan(live.count, 2, "\(limitMs) ms")
+            for p in live {
+                XCTAssertGreaterThanOrEqual(p.end - p.start, maxSamples * 3 / 4, "live, \(limitMs) ms: a piece from \(p.start)")
+                XCTAssertLessThanOrEqual(p.end - p.start, maxSamples)
+            }
+            for p in stored.dropLast() {
+                XCTAssertGreaterThanOrEqual(p.end - p.start, maxSamples * 3 / 4, "stored, \(limitMs) ms: a piece from \(p.start)")
+            }
+            // The live segmenter's last piece is still open when the audio stops.
+            XCTAssertEqual(stored.prefix(live.count).map(\.end), live.map(\.end),
+                           "\(limitMs) ms: the stored path cuts where the live one does")
+        }
     }
 
     /// `value` in frames of 1000 capture samples, with `hole` missing: the frame after it
@@ -373,20 +456,18 @@ final class SegmenterTests: XCTestCase {
     func testTheStoredCutSplitsALongSpanAtItsQuietPoints() {
         let spans = [Segmenter.Span(start: 0, end: 200_000, over: 2), Segmenter.Span(start: 210_000, end: 220_000, over: 3)]
         var asked: [Range<UInt64>] = []
-        let cut = Segmenter.limit(spans, maxSamples: 80_000, lookback: 50_000) { range in
+        let cut = Segmenter.limit(spans, maxSamples: 80_000, lookback: 20_000) { range in
             asked.append(range)
             return range.lowerBound + 10_000
         }
-        XCTAssertEqual(asked.first, 30_000..<80_000, "the 5 s before the first limit")
+        XCTAssertEqual(asked.first, 60_000..<80_000, "the 2 s before the first limit")
         XCTAssertEqual(cut, [
-            .init(start: 0, end: 40_000, over: 2),
-            .init(start: 40_000, end: 80_000, over: 2, continues: true),
-            .init(start: 80_000, end: 120_000, over: 2, continues: true),
-            // Exactly the limit is not over it.
-            .init(start: 120_000, end: 200_000, over: 2, continues: true),
+            .init(start: 0, end: 70_000, over: 2),
+            .init(start: 70_000, end: 140_000, over: 2, continues: true),
+            .init(start: 140_000, end: 200_000, over: 2, continues: true),
             .init(start: 210_000, end: 220_000, over: 3),
         ])
-        let noQuiet = Segmenter.limit([spans[0]], maxSamples: 80_000, lookback: 50_000) { _ in nil }
+        let noQuiet = Segmenter.limit([spans[0]], maxSamples: 80_000, lookback: 20_000) { _ in nil }
         XCTAssertEqual(noQuiet.map(\.end), [80_000, 160_000, 200_000], "with no quiet point, the cut is at the limit")
         XCTAssertEqual(Segmenter.limit(spans, maxSamples: 0, lookback: 0) { _ in nil }, spans, "0 is no limit")
     }

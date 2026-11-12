@@ -14,8 +14,9 @@
 // A segment that reaches the manifest's `max_segment_ms` is cut there and the next one starts on
 // the same sample, so a squelch that never closes (squelch off, a broadcast carrier, a mode with no
 // gate) still yields segments a speech engine takes, and no audio falls between them. The cut is the
-// middle of the quietest `quietWindowMs` in the last `quietLookbackMs` before the limit, so a word
-// is rarely split; both paths find it with `quietest(_:window:)`.
+// middle of the quietest `quietWindowMs` in the stretch before the limit that `lookbackMs` gives (a
+// quarter of the limit, at most `quietLookbackMs`), so a word is rarely split and no piece but a
+// transmission's last is a sliver; both paths find it with `quietest(_:window:)`.
 //
 // Audio that never reached the segmenter (a drop) is a Gap on the next piece the plugin gets, cut
 // or no cut: inside a segment the plugin fills it with silence, and on a START it lies before the
@@ -46,10 +47,18 @@ struct Segmenter: Sendable {
          input.hangMs == 0 ? defaultHangMs : input.hangMs)
     }
 
-    /// How long the window is that a cut at `max_segment_ms` looks for the quietest of, and how far
-    /// back from the limit it looks.
+    /// How long the window is that a cut at `max_segment_ms` looks for the quietest of, and the
+    /// furthest back from the limit it looks.
     static let quietWindowMs: UInt32 = 200
     static let quietLookbackMs: UInt32 = 5000
+
+    /// How far back from the limit a cut at `maxSegmentMs` looks for its quiet point: a quarter of
+    /// the limit, at most `quietLookbackMs`. A piece cut there is at least three quarters of the
+    /// limit long, so a lookback that covered the whole segment cannot cut a sliver off its start
+    /// at a pause in the pre-roll.
+    static func lookbackMs(_ maxSegmentMs: UInt32) -> UInt32 {
+        Swift.min(quietLookbackMs, maxSegmentMs / 4)
+    }
 
     /// The FLAG field the daemon sets on a record from a segment that continues the one before it,
     /// cut at `max_segment_ms` out of one transmission.
@@ -157,11 +166,14 @@ struct Segmenter: Sendable {
 
     /// One frame for the plugin: audio from `time` on, or for an END the sample after the
     /// segment's last. `gap` is audio inside the segment that never reached the segmenter.
+    /// `continues`, on a START only, is a segment cut at the limit out of the one before it
+    /// (`Frame.continues`).
     struct Piece: Equatable, Sendable {
         var time: UInt64
         var floats: [Float]
         var mark: Leyline_V1_SegmentMark
         var gap: Range<UInt64>?
+        var continues = false
     }
 
     /// A drained audio frame: `floats` cover capture samples `start..<start + count`.
@@ -231,6 +243,8 @@ struct Segmenter: Sendable {
     /// pre-roll held no audio.
     private var segmentStart: UInt64 = 0
     private var startOwed = false
+    /// Whether the open segment was cut at the limit out of the one before it, for its START.
+    private var startContinues = false
     /// Audio inside the open segment that a drop took, for the next piece.
     private var owedGap: Range<UInt64>?
     /// The open segment's newest pieces, from `holdFrom` on, kept back so the cut at the limit can
@@ -257,7 +271,7 @@ struct Segmenter: Sendable {
     {
         let perMs = Double(captureRateHz) / 1000
         maxSegmentSamples = UInt64(Double(maxSegmentMs) * perMs)
-        lookbackSamples = Swift.min(UInt64(Double(Self.quietLookbackMs) * perMs), maxSegmentSamples)
+        lookbackSamples = UInt64(Double(Self.lookbackMs(maxSegmentMs)) * perMs)
         quietWindow = Int(Double(Self.quietWindowMs) / 1000 * Double(audioRateHz))
         preRollSamples = UInt64(Double(preRollMs) * perMs)
         hangSamples = UInt64(Double(hangMs) * perMs)
@@ -405,7 +419,8 @@ struct Segmenter: Sendable {
     /// gap before it. It goes into `held`; `flushUnheld` lets go of what lies before `holdFrom`.
     private mutating func put(_ chunk: ArraySlice<Float>, from: UInt64) {
         let mark: Leyline_V1_SegmentMark = startOwed ? .segmentStart : .unspecified
-        held.append(Piece(time: startOwed ? segmentStart : from, floats: Array(chunk), mark: mark, gap: owedGap))
+        held.append(Piece(time: startOwed ? segmentStart : from, floats: Array(chunk), mark: mark, gap: owedGap,
+                          continues: startOwed && startContinues))
         startOwed = false
         owedGap = nil
     }
@@ -481,6 +496,7 @@ struct Segmenter: Sendable {
         if starts.count > Self.keptStarts { starts.removeFirst(starts.count - Self.keptStarts) }
         segmentStart = boundary
         startOwed = true
+        startContinues = true
         // A gap still owed is audio after the cut that has not been put yet (a drop that ran past
         // the limit): the next segment's first piece carries it.
         for var p in after where !p.floats.isEmpty {
@@ -488,6 +504,7 @@ struct Segmenter: Sendable {
                 startOwed = false
                 p.mark = .segmentStart
                 p.time = boundary
+                p.continues = true
             }
             held.append(p)
         }
@@ -538,6 +555,7 @@ struct Segmenter: Sendable {
         starts.append(SegmentStart(start: start, index: segments, continues: false))
         if starts.count > Self.keptStarts { starts.removeFirst(starts.count - Self.keptStarts) }
         state = .open
+        startContinues = false
         segmentStart = preRoll.isEmpty ? cursor : start
         owedGap = nil
         held = []

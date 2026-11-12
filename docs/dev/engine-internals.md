@@ -1341,19 +1341,27 @@ none, holds a JOB claim of kind CHANNEL beside the owner's, and ends COMPLETED, 
 when `followChannel` finds the channel gone.
 
 With `max_segment_ms` set, every piece of an open segment passes through `held`, and the ones
-that end before the last 5 s before the limit go out as they come; the last 5 s wait. When the
+that end before the lookback go out as they come; the lookback's audio waits. The lookback is
+`Segmenter.lookbackMs`, a quarter of the limit and at most 5 s (`quietLookbackMs`): 2 s at the
+speech manifest's 8 s, 5 s at any limit from 20 s up. A quarter keeps every piece but a
+transmission's last at least three quarters of the limit long; a lookback that covered the whole
+segment found the quiet of the pre-roll and cut slivers of a tenth of a second. When the
 audio reaches the limit, `cut` finds the quietest 200 ms of what is held (`Segmenter.quietest`),
 sends what lies before its middle and an END there, and opens the next segment on that sample with
 the rest as its START, `continues` in `starts` so `emit` can set the record's FLAG field
-`continues`. A squelch close or a hang that ends sends what is held first. Audio that never reached
+`continues`. The START itself carries `Frame.continues` (`Piece.continues`, set for a START that
+`cut` makes or a START owed since one), so the plugin knows before it decodes; the speech plugin
+puts the previous piece's last words in its prompt then (`docs/design/ai.md`, "A segment has a
+maximum length"). A squelch close or a hang that ends sends what is held first. Audio that never reached
 the segmenter is a `Gap` on the next piece the plugin gets, whether a cut falls between them or
 not. A hole is a frame flagged as following a drop, or one that starts more than two audio samples
 after the last one ended: the ring counts a drop on the frame read after it, and the time the drop
 took can show on a later frame. Inside a segment the plugin fills the gap with silence; on a START
 it lies before the segment, and a segment whose first audio comes after a hole starts on that
 audio, not on the cut. So from one piece to the next, the audio and the gaps the plugin was told of
-cover the timeline. The stored path cuts the same way with `Segmenter.limit`, reading the 5 s from
-the part's WAV (`RecordingSource.QuietFinder`); a part with no openings, or a recording in a mode
+cover the timeline. The stored path cuts the same way with `Segmenter.limit` and the same
+lookback, reading it from the part's WAV (`RecordingSource.QuietFinder`), and its START frames
+carry the span's `continues`; a part with no openings, or a recording in a mode
 with no gate, is one span across the part, continuing the part before when that one was read whole
 and ended where this one starts.
 
