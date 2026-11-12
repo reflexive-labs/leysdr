@@ -38,7 +38,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "leydec-speech: "+err.Error())
 			os.Exit(1)
 		}
-		return newDecoder(eng, float64(rate), os.Stderr, os.Exit)
+		return newDecoder(eng, opts.config.prompt, float64(rate), os.Stderr, os.Exit)
 	})
 }
 
@@ -100,23 +100,47 @@ func parseArgs(args []string, getenv func(string) string, stderr io.Writer) (opt
 // decoder turns each segment into one record.
 type decoder struct {
 	eng       engine
+	hint      string
 	audioRate float64
 	seq       int
 	stderr    io.Writer
 	exit      func(int)
+	// lastText and lastEnd are the text of the segment transcribed last and the sample after its
+	// end, so a segment that continues it gets its words as context (promptFor). Both are cleared
+	// when a segment yields no text.
+	lastText string
+	lastEnd  *leylinev1.SampleTime
 }
 
-func newDecoder(eng engine, audioRate float64, stderr io.Writer, exit func(int)) *decoder {
-	return &decoder{eng: eng, audioRate: audioRate, stderr: stderr, exit: exit}
+func newDecoder(eng engine, hint string, audioRate float64, stderr io.Writer, exit func(int)) *decoder {
+	return &decoder{eng: eng, hint: hint, audioRate: audioRate, stderr: stderr, exit: exit}
 }
 
-// Segment transcribes one over. An engine that fails on one segment costs that segment's record
-// and a line on stderr, and the next over is tried as usual. A failure no later segment can get
-// past (a provider's limit, a rejected key) ends the plugin with its status and the reason as the
-// last line on stderr, which is what the daemon reports.
+// Segment transcribes one over with no word of the segment before it.
 func (d *decoder) Segment(samples []float32, at *leylinev1.SampleTime, emit func(*leylinev1.DecodeRecord)) {
+	d.SegmentWithInfo(samples, at, plugin.SegmentInfo{}, emit)
+}
+
+// SegmentWithInfo transcribes one over. A segment that continues the one before it, cut at the
+// manifest's max_segment_ms, is sent with the end of that one's text after the vocabulary hint,
+// when that one was transcribed here and ended where this one starts; a segment the queue dropped
+// or the engine failed on breaks the chain, and the next piece goes with the hint alone.
+//
+// An engine that fails on one segment costs that segment's record and a line on stderr, and the
+// next over is tried as usual. A failure no later segment can get past (a provider's limit, a
+// rejected key) ends the plugin with its status and the reason as the last line on stderr, which
+// is what the daemon reports.
+func (d *decoder) SegmentWithInfo(samples []float32, at *leylinev1.SampleTime, info plugin.SegmentInfo,
+	emit func(*leylinev1.DecodeRecord),
+) {
 	d.seq++
-	tr, err := d.eng.transcribe(samples, d.audioRate, d.seq)
+	previous := ""
+	if info.Continues && d.lastEnd != nil && d.lastEnd.GetCaptureId() == at.GetCaptureId() &&
+		d.lastEnd.GetSampleIndex() == at.GetSampleIndex() {
+		previous = d.lastText
+	}
+	d.lastText, d.lastEnd = "", nil
+	tr, err := d.eng.transcribe(samples, d.audioRate, d.seq, promptFor(d.hint, previous))
 	var stop *stopError
 	if errors.As(err, &stop) {
 		fmt.Fprintln(d.stderr, stop.msg)
@@ -127,6 +151,7 @@ func (d *decoder) Segment(samples []float32, at *leylinev1.SampleTime, emit func
 		fmt.Fprintf(d.stderr, "leydec-speech: segment %d at sample %d: %v\n", d.seq, at.GetSampleIndex(), err)
 		return
 	}
+	d.lastText, d.lastEnd = tr.text, info.End
 	emit(buildRecord(tr, d.eng, at, float64(len(samples))/d.audioRate))
 }
 

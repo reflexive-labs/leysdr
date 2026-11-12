@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -16,6 +17,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protodelim"
+	"google.golang.org/protobuf/proto"
 
 	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
 	"github.com/reflexive-labs/leysdr/go/pkg/plugin"
@@ -112,7 +116,7 @@ func runOpenAI(t *testing.T, args []string, endpoint string, lengths ...int) ([]
 			if err != nil {
 				t.Fatal(err)
 			}
-			return newDecoder(eng, float64(rate), &stderr, func(code int) { t.Errorf("the plugin exited %d: %s", code, stderr.String()) })
+			return newDecoder(eng, opts.config.prompt, float64(rate), &stderr, func(code int) { t.Errorf("the plugin exited %d: %s", code, stderr.String()) })
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -485,5 +489,134 @@ func TestVocabularyHint(t *testing.T) {
 	runOpenAI(t, []string{"--hint", "K6XYZ"}, p.URL, 4800)
 	if got := p.seen()[0].prompt; got != defaultHint+" K6XYZ" {
 		t.Errorf("the provider got prompt %q", got)
+	}
+}
+
+// The prompt is the hint alone, or the hint and then the end of the previous piece's text, at
+// most carryRunes and starting on a word.
+func TestPromptFor(t *testing.T) {
+	long := strings.Repeat("net control ", 30) + "go ahead"
+	tail := carryTail(long)
+	if n := len([]rune(tail)); n > carryRunes || n < carryRunes-20 {
+		t.Errorf("the tail is %d runes, want just under %d: %q", n, carryRunes, tail)
+	}
+	if !strings.HasPrefix(tail, "net control") || !strings.HasSuffix(tail, "go ahead") {
+		t.Errorf("the tail does not start on a word and end with the text's end: %q", tail)
+	}
+	for _, tc := range []struct {
+		name, hint, previous, want string
+	}{
+		{"nothing to carry", "Hint.", "", "Hint."},
+		{"blank previous", "Hint.", "   ", "Hint."},
+		{"short previous", "Hint.", " this is N0CALL ", "Hint. this is N0CALL"},
+		{"long previous", "Hint.", long, "Hint. " + tail},
+		{"no hint", "", "this is N0CALL", "this is N0CALL"},
+	} {
+		if got := promptFor(tc.hint, tc.previous); got != tc.want {
+			t.Errorf("%s: promptFor = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// A cut that falls exactly before a word keeps that word.
+	exact := strings.Repeat("x", 10) + " " + strings.Repeat("y", carryRunes)
+	if got := carryTail(exact); got != strings.Repeat("y", carryRunes) {
+		t.Errorf("a cut on a word boundary lost the word: %q", got)
+	}
+}
+
+// piece is one segment of a test stream: its length in audio samples, whether its START says it
+// continues the segment before, and whether it starts on the sample that one ended on.
+type piece struct {
+	n          int
+	continues  bool
+	contiguous bool
+}
+
+func pieceStream(t *testing.T, cred *leylinev1.SetCredentialRequest, pieces ...piece) []byte {
+	t.Helper()
+	var in bytes.Buffer
+	write := func(m proto.Message) {
+		if _, err := protodelim.MarshalTo(&in, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(cred)
+	write(&leylinev1.StreamDescriptor{
+		StreamId: "str_test", Kind: leylinev1.StreamKind_AUDIO,
+		Params: &leylinev1.StreamDescriptor_Audio{Audio: &leylinev1.AudioParams{SampleRate: testAudioRate, Format: leylinev1.AudioSampleFormat_F32}},
+		SpanHz: testCaptureRate,
+	})
+	at := uint64(1_000_000)
+	for i, p := range pieces {
+		if i > 0 && !p.contiguous {
+			at += testCaptureRate
+		}
+		payload := make([]byte, 0, 4*p.n)
+		for range p.n {
+			payload = binary.LittleEndian.AppendUint32(payload, math.Float32bits(0.1))
+		}
+		write(&leylinev1.Frame{
+			Seq: uint64(2 * i), Time: &leylinev1.SampleTime{CaptureId: "cap_test", SampleIndex: at},
+			Segment: leylinev1.SegmentMark_SEGMENT_START, Continues: p.continues, Payload: payload,
+		})
+		at += uint64(p.n * testCaptureRate / testAudioRate)
+		write(&leylinev1.Frame{
+			Seq: uint64(2*i + 1), Time: &leylinev1.SampleTime{CaptureId: "cap_test", SampleIndex: at},
+			Segment: leylinev1.SegmentMark_SEGMENT_END,
+		})
+	}
+	return in.Bytes()
+}
+
+// A piece that continues the one before, starting where it ended, goes with that one's words after
+// the hint; a piece that does not continue, or whose predecessor this plugin never transcribed,
+// goes with the hint alone; and a piece whose call failed carries nothing into the next.
+func TestACarryReachesTheProvider(t *testing.T) {
+	p := newFakeProvider(t, func(n int, _ transcriptionCall) (int, string) {
+		if n == 4 {
+			return http.StatusBadRequest, `{"error":{"message":"Audio file is too short"}}`
+		}
+		return http.StatusOK, fmt.Sprintf(`{"text":"words of call %d","language":"english","segments":[]}`, n)
+	})
+	opts, err := parseArgs([]string{"--engine", "openai"}, func(string) string { return "" }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := &leylinev1.SetCredentialRequest{Provider: "openai", Secret: testKey, Endpoint: p.URL}
+	stream := pieceStream(t, cred,
+		piece{n: 4800}, // 1: a transmission starts
+		piece{n: 4800, continues: true, contiguous: true},  // 2: carries call 1's words
+		piece{n: 4800, continues: true, contiguous: false}, // 3: the piece before it never came
+		piece{n: 4800, continues: true, contiguous: true},  // 4: carries call 3's; its call fails
+		piece{n: 4800, continues: true, contiguous: true},  // 5: nothing to carry from a failure
+		piece{n: 4800, contiguous: true},                   // 6: a new transmission
+	)
+	var out, stderr bytes.Buffer
+	err = plugin.RunSegmentedStreams(t.Context(), bytes.NewReader(stream), &out, "openai",
+		func(rate uint32, cred *leylinev1.SetCredentialRequest) plugin.SegmentDecoder {
+			eng, err := newEngine(opts.engine, opts.config, cred)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return newDecoder(eng, opts.config.prompt, float64(rate), &stderr, func(code int) { t.Errorf("the plugin exited %d: %s", code, stderr.String()) })
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		defaultHint,
+		defaultHint + " words of call 1",
+		defaultHint,
+		defaultHint + " words of call 3",
+		defaultHint,
+		defaultHint,
+	}
+	calls := p.seen()
+	if len(calls) != len(want) {
+		t.Fatalf("the provider saw %d calls, want %d", len(calls), len(want))
+	}
+	for i, c := range calls {
+		if c.prompt != want[i] {
+			t.Errorf("call %d: prompt %q, want %q", i+1, c.prompt, want[i])
+		}
 	}
 }

@@ -67,9 +67,10 @@ func baseManifest() *leylinev1.DecoderManifest {
 			// What a listener hears, de-emphasised and limited, which is the audio a speech
 			// engine is trained on.
 			Tap: leylinev1.AudioTap_TAP_AUDIO,
-			// A transmission longer than 30 s, a channel whose squelch never closes among them,
-			// is cut into pieces near a quiet point, so no request is too long for the engine.
-			MaxSegmentMs: 30000,
+			// A transmission longer than 8 s, a channel whose squelch never closes among them,
+			// is cut into pieces near a quiet point, so no request is too long for the engine and
+			// a long one reads as it goes, a piece every few seconds, rather than at its end.
+			MaxSegmentMs: 8000,
 		},
 		Outputs:    []leylinev1.OutputShape{leylinev1.OutputShape_SHAPE_RECORDS},
 		Fields:     fieldHints(),
@@ -86,6 +87,6 @@ func fieldHints() []*leylinev1.FieldHint {
 		{Name: "model", Label: "Model", Type: txt, Description: "the model that produced the text"},
 		{Name: "confidence", Label: "Confidence", Type: num, Description: "the engine's own confidence in the text, 0 to 1, when it reports one"},
 		{Name: "callsigns", Label: "Callsigns", Type: txt, Description: "callsigns in the text, comma-separated: a pattern match over the normalised text (prefix, one digit, 1 to 3 letters; a 4-letter suffix such as N0CALL is not matched), not a decoded identity"},
-		{Name: "continues", Label: "Continues", Type: flag, Description: "set on a record whose audio follows straight on from the record before: one long transmission, such as a channel whose squelch never closes, cut into pieces of at most 30 s"},
+		{Name: "continues", Label: "Continues", Type: flag, Description: "set on a record whose audio follows straight on from the record before: one long transmission, such as a channel whose squelch never closes, cut into pieces of at most 8 s"},
 	}
 }

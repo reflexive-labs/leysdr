@@ -181,11 +181,13 @@ func TestTranscribeAContinuousRecordingCountsAllOfIt(t *testing.T) {
 		}
 		got = append(got, rec)
 	}
-	// Part 1 is 40 s: a 30 s piece and a 10 s one. Part 2 is 30 s, which is not over the limit.
-	if len(got) != 3 {
-		t.Fatalf("%d records, want 3:\n%s", len(got), out)
+	// Part 1 is 40 s: five pieces of 8 s. Part 2 is 30 s: three of 8 s and one of 6 s, the first
+	// continuing part 1's last.
+	wantOvers := []uint32{1, 2, 3, 4, 5, 1, 2, 3, 4}
+	if len(got) != len(wantOvers) {
+		t.Fatalf("%d records, want %d:\n%s", len(got), len(wantOvers), out)
 	}
-	for i, wantOver := range []uint32{1, 2, 1} {
+	for i, wantOver := range wantOvers {
 		if got[i].Over != wantOver {
 			t.Errorf("record %d: over %d, want %d", i+1, got[i].Over, wantOver)
 		}

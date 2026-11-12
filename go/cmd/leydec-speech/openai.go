@@ -56,7 +56,6 @@ type openAI struct {
 	host     string // where the calls go, the only part of the endpoint a message names
 	modelID  string
 	language string
-	prompt   string
 	// format is the response_format asked for: verbose_json, which carries the language and the
 	// per-segment figures confidence comes from, until a model says it does not support it.
 	format string
@@ -79,7 +78,6 @@ func newOpenAI(cfg engineConfig, cred *leylinev1.SetCredentialRequest) (engine, 
 		host:     host,
 		modelID:  cfg.model,
 		language: cfg.language,
-		prompt:   cfg.prompt,
 		format:   "verbose_json",
 		// Never follow a redirect: Go re-sends a header set by hand to the redirect's host, and
 		// the key must reach no host but the one the user added it for.
@@ -143,19 +141,19 @@ type verboseTranscript struct {
 	} `json:"segments"`
 }
 
-func (o *openAI) transcribe(samples []float32, audioRate float64, _ int) (transcript, error) {
+func (o *openAI) transcribe(samples []float32, audioRate float64, _ int, prompt string) (transcript, error) {
 	wav := encodeWAV(samples, uint32(audioRate))
 	if len(wav) > openaiMaxUpload {
 		return transcript{}, fmt.Errorf("%.0f s of audio is %d MB as WAV, over the %d MB a call takes; not sent",
 			float64(len(samples))/audioRate, len(wav)>>20, openaiMaxUpload>>20)
 	}
-	body, err := o.call(wav)
+	body, err := o.call(wav, prompt)
 	var refused *formatRefused
 	if errors.As(err, &refused) && o.format != "json" {
 		// Newer models answer only plain json, which has no language or segments; ask again in
 		// it, and keep asking in it for the rest of the run.
 		o.format = "json"
-		body, err = o.call(wav)
+		body, err = o.call(wav, prompt)
 	}
 	if err != nil {
 		return transcript{}, err
@@ -197,8 +195,8 @@ func (e *formatRefused) Error() string { return e.msg }
 // call makes one request and returns the body of a 200. Every other outcome is an error: a
 // *stopError when the plugin must exit (see refusal), a plain error when only this segment is
 // lost.
-func (o *openAI) call(wav []byte) ([]byte, error) {
-	form, contentType, err := o.form(wav)
+func (o *openAI) call(wav []byte, prompt string) ([]byte, error) {
+	form, contentType, err := o.form(wav, prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +226,7 @@ func (o *openAI) call(wav []byte) ([]byte, error) {
 
 // form is the multipart body: the audio, the model, the response format, and the language and
 // vocabulary hint when there are any.
-func (o *openAI) form(wav []byte) ([]byte, string, error) {
+func (o *openAI) form(wav []byte, prompt string) ([]byte, string, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	h := textproto.MIMEHeader{}
@@ -245,8 +243,8 @@ func (o *openAI) form(wav []byte) ([]byte, string, error) {
 	if o.language != "" {
 		fields = append(fields, [2]string{"language", o.language})
 	}
-	if o.prompt != "" {
-		fields = append(fields, [2]string{"prompt", o.prompt})
+	if prompt != "" {
+		fields = append(fields, [2]string{"prompt", prompt})
 	}
 	for _, f := range fields {
 		if err := mw.WriteField(f[0], f[1]); err != nil {

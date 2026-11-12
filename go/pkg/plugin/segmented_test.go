@@ -431,3 +431,57 @@ func TestRunSegmentedIgnoresAGapBeforeTheStart(t *testing.T) {
 		t.Errorf("segments %v, want one of one sample", dec.segments)
 	}
 }
+
+// infoEcho is segmentEcho that is also told each segment's SegmentInfo.
+type infoEcho struct {
+	segmentEcho
+	infos []plugin.SegmentInfo
+}
+
+func (d *infoEcho) SegmentWithInfo(samples []float32, at *leylinev1.SampleTime, info plugin.SegmentInfo, emit func(*leylinev1.DecodeRecord)) {
+	d.infos = append(d.infos, info)
+	d.Segment(samples, at, emit)
+}
+
+// A decoder that takes SegmentInfo hears whether each START continues the segment before, and
+// where each segment ended; one that does not is called as before.
+func TestRunSegmentedTellsADecoderWhetherASegmentContinues(t *testing.T) {
+	var in bytes.Buffer
+	mustMarshal(t, &in, descriptor(leylinev1.AudioSampleFormat_F32))
+	start := leylinev1.SegmentMark_SEGMENT_START
+	end := leylinev1.SegmentMark_SEGMENT_END
+	mustMarshal(t, &in, segFrame(1, 1000, start, f32(0.1)))
+	mustMarshal(t, &in, segFrame(2, 1005, end, nil))
+	cont := segFrame(3, 1005, start, f32(0.2))
+	cont.Continues = true
+	mustMarshal(t, &in, cont)
+	mustMarshal(t, &in, segFrame(4, 1010, end, nil))
+	mustMarshal(t, &in, segFrame(5, 2000, start, f32(0.3)))
+	mustMarshal(t, &in, segFrame(6, 2005, end, nil))
+	stream := in.Bytes()
+
+	dec := &infoEcho{}
+	var out bytes.Buffer
+	err := plugin.RunSegmentedStreams(t.Context(), bytes.NewReader(stream), &out, "", func(uint32, *leylinev1.SetCredentialRequest) plugin.SegmentDecoder {
+		return dec
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type seen struct {
+		continues bool
+		end       uint64
+	}
+	got := make([]seen, 0, len(dec.infos))
+	for _, info := range dec.infos {
+		got = append(got, seen{info.Continues, info.End.GetSampleIndex()})
+	}
+	if want := []seen{{false, 1005}, {true, 1010}, {false, 2005}}; !slices.Equal(got, want) {
+		t.Errorf("infos = %v, want %v", got, want)
+	}
+
+	plain, _ := runSegmented(t, bytes.NewBuffer(stream), "")
+	if len(plain.segments) != 3 {
+		t.Errorf("a decoder without SegmentWithInfo got %d segments, want 3", len(plain.segments))
+	}
+}

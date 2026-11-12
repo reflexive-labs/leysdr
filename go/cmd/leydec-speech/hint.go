@@ -30,3 +30,43 @@ func vocabularyHint(flagHint string, getenv func(string) string) string {
 	}
 	return defaultHint + " " + extra
 }
+
+// carryRunes bounds the words carried from one piece of a transmission into the prompt of the
+// next. The default hint is about 90 tokens and 200 characters of English about 50, so hint and
+// carry stay well inside the 224 tokens Whisper reads; a long --hint pushes the start of the
+// default hint out first, never the carry, which goes last.
+const carryRunes = 200
+
+// carryTail is the end of the previous piece's text as context for the next: at most carryRunes,
+// starting on a word, trimmed. Empty when there is nothing to carry.
+func carryTail(previous string) string {
+	r := []rune(strings.TrimSpace(previous))
+	if len(r) <= carryRunes {
+		return string(r)
+	}
+	tail := r[len(r)-carryRunes:]
+	if r[len(r)-carryRunes-1] != ' ' {
+		// The cut fell inside a word: start after it.
+		i := 0
+		for i < len(tail) && tail[i] != ' ' {
+			i++
+		}
+		tail = tail[i:]
+	}
+	return strings.TrimSpace(string(tail))
+}
+
+// promptFor is the prompt sent with one segment: the vocabulary hint, then, for a segment that
+// continues the one before it (a transmission cut at the manifest's max_segment_ms), the tail of
+// what that one said, so the model reads on from the words before the cut instead of starting
+// cold. previous is empty for a segment that does not continue.
+func promptFor(hint, previous string) string {
+	tail := carryTail(previous)
+	switch {
+	case tail == "":
+		return hint
+	case hint == "":
+		return tail
+	}
+	return hint + " " + tail
+}

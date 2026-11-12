@@ -794,7 +794,7 @@ directory in Finder does the same as `delete`, and the daemon does not need to b
 real time and sends a speech decoder only the audio around each over, so before it starts,
 `transcribe` states how many minutes of squelch-open audio that is and where it goes, and asks.
 `--yes` skips the question. A recording made without a squelch gate (`--gate none`, or WFM) lists
-no overs, so all of it is sent, cut into pieces of 30 s, and `transcribe` says that it is every
+no overs, so all of it is sent, cut into pieces of 8 s, and `transcribe` says that it is every
 minute. This was recorded against the fake daemon, with its words seeded:
 
 ```console

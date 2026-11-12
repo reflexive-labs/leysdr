@@ -152,7 +152,7 @@ func runPlugin(t *testing.T, args []string, env map[string]string, lengths ...in
 			if err != nil {
 				t.Fatal(err)
 			}
-			return newDecoder(eng, float64(rate), io.Discard, func(code int) { t.Errorf("the plugin exited %d", code) })
+			return newDecoder(eng, opts.config.prompt, float64(rate), io.Discard, func(code int) { t.Errorf("the plugin exited %d", code) })
 		})
 	if err != nil {
 		t.Fatal(err)

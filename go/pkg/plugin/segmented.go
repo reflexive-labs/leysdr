@@ -33,6 +33,28 @@ type SegmentDecoder interface {
 	Segment(samples []float32, at *leylinev1.SampleTime, emit func(*leylinev1.DecodeRecord))
 }
 
+// SegmentInfo is what the stream says about a segment beyond its audio and
+// its START time.
+type SegmentInfo struct {
+	// Continues is the START frame's continues (bulk.proto, Frame): the
+	// segment carries on the one before it, one transmission cut at the
+	// manifest's max_segment_ms. The daemon sets the FLAG field continues on
+	// the record itself; this tells the decoder before it decodes.
+	Continues bool
+	// End is the END frame's time, the sample after the segment's last. A
+	// segment that continues the one before starts on the sample that one
+	// ended on, so a decoder can tell it heard that one too.
+	End *leylinev1.SampleTime
+}
+
+// InfoSegmentDecoder is a SegmentDecoder that is told each segment's
+// SegmentInfo: RunSegmented calls SegmentWithInfo in place of Segment, by
+// the same rules.
+type InfoSegmentDecoder interface {
+	SegmentDecoder
+	SegmentWithInfo(samples []float32, at *leylinev1.SampleTime, info SegmentInfo, emit func(*leylinev1.DecodeRecord))
+}
+
 // SegmentFactory builds the decoder once the descriptor has named the audio
 // rate. cred is the key the daemon handed over before the descriptor when the
 // manifest names a credential_provider, and nil when it names none.
@@ -118,6 +140,7 @@ type queuedSegment struct {
 	n       int
 	samples []float32
 	at      *leylinev1.SampleTime
+	info    SegmentInfo
 }
 
 // segmentWorker runs the decoder on its own goroutine and is the only writer of
@@ -142,8 +165,13 @@ func startSegmentWorker(dec SegmentDecoder, w io.Writer, stored bool) *segmentWo
 				werr = out.Flush()
 			}
 		}
+		withInfo, _ := dec.(InfoSegmentDecoder)
 		for seg := range sw.queue {
-			dec.Segment(seg.samples, seg.at, emit)
+			if withInfo != nil {
+				withInfo.SegmentWithInfo(seg.samples, seg.at, seg.info, emit)
+			} else {
+				dec.Segment(seg.samples, seg.at, emit)
+			}
 		}
 		if werr != nil {
 			werr = fmt.Errorf("plugin: write record: %w", werr)
@@ -238,11 +266,12 @@ type segmentAssembler struct {
 	maxSamples  int
 	deliver     func(queuedSegment)
 
-	open     bool
-	dropping bool
-	at       *leylinev1.SampleTime
-	buf      []float32
-	scratch  []float32
+	open      bool
+	dropping  bool
+	at        *leylinev1.SampleTime
+	continues bool
+	buf       []float32
+	scratch   []float32
 	// strays counts frames outside a segment, so the log says so once per run
 	// of them rather than once per frame.
 	strays int
@@ -258,7 +287,7 @@ func (a *segmentAssembler) frame(f *leylinev1.Frame) error {
 				f.GetTime().GetSampleIndex(), a.at.GetSampleIndex())
 		}
 		a.reset()
-		a.open, a.at = true, f.GetTime()
+		a.open, a.at, a.continues = true, f.GetTime(), f.GetContinues()
 		a.strays = 0
 		a.started++
 		return a.add(f)
@@ -268,7 +297,10 @@ func (a *segmentAssembler) frame(f *leylinev1.Frame) error {
 			return nil
 		}
 		if !a.dropping {
-			a.deliver(queuedSegment{n: a.started, samples: a.buf, at: a.at})
+			a.deliver(queuedSegment{
+				n: a.started, samples: a.buf, at: a.at,
+				info: SegmentInfo{Continues: a.continues, End: f.GetTime()},
+			})
 			a.buf = nil // the decoder owns it now
 		}
 		a.reset()
@@ -313,7 +345,7 @@ func (a *segmentAssembler) add(f *leylinev1.Frame) error {
 }
 
 func (a *segmentAssembler) reset() {
-	a.open, a.dropping, a.at = false, false, nil
+	a.open, a.dropping, a.at, a.continues = false, false, nil, false
 	a.buf = a.buf[:0]
 }
 

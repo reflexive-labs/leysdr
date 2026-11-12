@@ -48,7 +48,7 @@ A speech decoder sends its provider the audio while the squelch is open. A
 channel whose squelch is off, one in a mode with no squelch (WFM, SSB), and
 a band whose stations never stop transmitting (FM and AM broadcast, NOAA
 weather radio) never close it, so every minute of the audio goes, cut into
-pieces of 30 s: decode says so and asks before it starts. --yes skips the
+pieces of 8 s: decode says so and asks before it starts. --yes skips the
 question, and is required when stdin is not a terminal.
 
 --json prints one DecodeRecord per line (NDJSON) and nothing else on stdout;

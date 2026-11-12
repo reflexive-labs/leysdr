@@ -13,7 +13,7 @@
   "input": {
     "mode": "SEGMENTED",
     "tap": "TAP_AUDIO",
-    "maxSegmentMs": 30000
+    "maxSegmentMs": 8000
   },
   "outputs": [
     "SHAPE_RECORDS"
@@ -53,7 +53,7 @@
       "name": "continues",
       "label": "Continues",
       "type": "FLAG",
-      "description": "set on a record whose audio follows straight on from the record before: one long transmission, such as a channel whose squelch never closes, cut into pieces of at most 30 s"
+      "description": "set on a record whose audio follows straight on from the record before: one long transmission, such as a channel whose squelch never closes, cut into pieces of at most 8 s"
     }
   ],
   "display": {

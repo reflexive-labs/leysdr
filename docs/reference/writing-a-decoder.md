@@ -241,7 +241,9 @@ Under `input.mode = SEGMENTED` you get one over at a time, never the audio betwe
   segment's first sample, `preRollMs` before the squelch opened (or the start of the recording
   part, or the end of the segment before, whichever is later). Stamp the record for the segment
   with this `time`: it is how the daemon matches the record to its over, allowing up to 1 ms early.
-  The pre-roll may span several frames; only the first is marked.
+  The pre-roll may span several frames; only the first is marked. `continues` set on it means the
+  segment was cut at `maxSegmentMs` out of the one before and starts on the sample that one ended
+  on: the same transmission, which the record's `continues` field will say too.
 - **The frames after it** carry audio and no mark. A `gap` on one of them is audio inside the
   segment that was lost.
 - **One last frame** carries `segment = SEGMENT_END`, no payload, and the `time` of the sample after
@@ -335,7 +337,11 @@ func main() {
 ```
 
 `Segment` is called once per segment with all of its audio, a gap inside it filled with silence,
-and `at` is the START frame's time; the buffer is the decoder's to keep. The SDK reads stdin on one
+and `at` is the START frame's time; the buffer is the decoder's to keep. A decoder that also
+implements `plugin.InfoSegmentDecoder` is called at `SegmentWithInfo` instead, with a
+`plugin.SegmentInfo` holding the START's `continues` and the END frame's time, so it can give a
+piece the context of the one before it, as `leydec-speech` gives its engine the previous piece's
+last words. The SDK reads stdin on one
 goroutine and calls `Segment` on another, in order and one at a time, with up to eight complete
 segments waiting. On a live channel, when a slow engine lets more pile up, the oldest waiting one
 is dropped with a line on stderr (`dropped segment N: the engine is behind`). When the source is a

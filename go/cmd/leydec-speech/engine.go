@@ -25,9 +25,10 @@ type transcript struct {
 }
 
 // engine turns one segment of audio into text. seq is the segment's 1-based position in this
-// run of the plugin.
+// run of the plugin; prompt is the vocabulary hint, with the words before the cut for a segment
+// that continues the one before (promptFor), for an engine that takes one.
 type engine interface {
-	transcribe(samples []float32, audioRate float64, seq int) (transcript, error)
+	transcribe(samples []float32, audioRate float64, seq int, prompt string) (transcript, error)
 	// provider is who ran the model, for the record's usage report; model is the model's name.
 	provider() string
 	model() string
@@ -53,7 +54,8 @@ const exitTempFail = 75
 type engineConfig struct {
 	model    string
 	language string
-	// prompt is the vocabulary hint an engine that takes one sends with the audio.
+	// prompt is the vocabulary hint, which the decoder sends with each segment's audio
+	// (promptFor) to an engine that takes one.
 	prompt string
 	getenv func(string) string
 }
@@ -114,7 +116,7 @@ func newScripted(cfg engineConfig, _ *leylinev1.SetCredentialRequest) (engine, e
 	return s, nil
 }
 
-func (s *scripted) transcribe(_ []float32, _ float64, seq int) (transcript, error) {
+func (s *scripted) transcribe(_ []float32, _ float64, seq int, _ string) (transcript, error) {
 	text := fmt.Sprintf("segment %d", seq)
 	if n := len(s.lines); n > 0 {
 		text = s.lines[min(seq, n)-1]

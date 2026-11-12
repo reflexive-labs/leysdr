@@ -129,12 +129,32 @@ or several overs that follow each other inside the 500 ms hang.
 ends: a broadcast carrier, a channel with the squelch off, a mode with no squelch gate (WFM, SSB).
 The plugin SDK drops a segment after ten minutes (`plugin.MaxSegment`), so nothing would be
 transcribed, and no speech API takes an hour in one request. `DecoderInput.max_segment_ms` bounds
-a segment, and the speech manifest sets it to 30 000. When an open segment reaches it, the daemon
+a segment, and the speech manifest sets it to 8 000. When an open segment reaches it, the daemon
 ends the segment and starts the next one on the same sample, so no audio is lost or sent twice.
-The cut is the middle of the quietest 200 ms in the last 5 s before the limit, by the sum of
+The cut is the middle of the quietest 200 ms in the stretch before the limit, by the sum of
 squares, the latest of equally quiet windows; a word is then rarely split, and silence costs
-nothing to cut at. 0 means no limit, and the SDK's ten minutes stay as the backstop for a decoder
-that sets none.
+nothing to cut at. The stretch is a quarter of the limit, at most 5 s: 2 s at 8 s, so every piece
+but a transmission's last is at least three quarters of the limit long. A stretch that reached back
+to the segment's start would find a pause in its pre-roll and cut a sliver of a tenth of a second
+there. 0 means no limit, and the SDK's ten minutes stay as the backstop for a decoder that sets
+none.
+
+The limit is short so that speech reads as it is spoken. At 30 s, the first limit, a long
+transmission's words arrived only when it ended or 30 s in, an inbox of finished overs; at 8 s a
+person on a net reads a long check-in a sentence or two at a time, each piece a row the Decoders log
+runs on from the one before (`continues`). Every piece is a request, so a long transmission costs
+more requests for the same minutes, and the minutes are what a provider bills.
+
+**A continuing piece is told so, and hears what came before.** A cut can fall mid-sentence, and a
+speech model that starts cold on the second half guesses at its first words. So the START frame of
+a piece cut out of the transmission before carries `Frame.continues`, the same fact the record's
+`continues` FLAG states afterwards, and the speech plugin sends that piece with the vocabulary hint
+followed by the last 200 or so characters of the previous piece's text, cut at a word, as the
+prompt. The context is text, not audio: the pieces do not overlap, so no word is transcribed or
+billed twice. Whisper reads only the last 224 tokens of a prompt, so the carry goes last and the
+hint, about 90 tokens, and the carry, about 50, fit together. The plugin carries only from the piece
+it transcribed itself and that ended on the sample this one starts on; after a piece it dropped or
+failed on, the next one goes with the hint alone.
 
 **A live job hears the channel it is given.** A segmented decoder's recipe names no
 frequency, and a job that made its own NFM channel on a broadcast station would hand the speech
@@ -367,6 +387,7 @@ Additions to existing files:
 | `decode.proto` `DecodeRecord` | `string clip_uri` (the part that holds this record's audio, `ley://recordings/<id>/<part>`) | 16 |
 | `decode.proto` `DecodeRecord` | `uint32 over` (1-based within the part; the pieces of one over share it; 0 = not segmented) | 17 |
 | `bulk.proto` `Frame` | `SegmentMark segment`: `SEGMENT_MARK_UNSPECIFIED`, `SEGMENT_START`, `SEGMENT_END`; the END frame carries an empty payload | 6 |
+| `bulk.proto` `Frame` | `bool continues` (on a SEGMENT_START only: the segment was cut at `max_segment_ms` out of the one before) | 10 |
 
 Usage from a decoder travels on its records, so the plugin framing does not change for the
 decoders that exist. Playing one over from the Library needs `StartPlaybackRequest` to take a
