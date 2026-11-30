@@ -149,6 +149,8 @@ package final class Daemon: Sendable {
     /// `secretStoreLocation` of the key store, logged at start-up.
     private let secretsLocation: String
     private let teardown = TeardownGate()
+    /// The one-daemon-per-socket lock, held from the top of `run()` until it returns.
+    private let lock = Mutex<DaemonLock?>(nil)
 
     package init(config: Config) {
         self.config = config
@@ -245,9 +247,16 @@ package final class Daemon: Sendable {
         }
     }
 
-    /// Prepares the socket, writes the pidfile, starts device polling and the store mirror, then
-    /// serves until `shutdown()`. Cleans up the socket and pidfile on the way out.
+    /// Takes the socket's lock, prepares the socket, writes the pidfile, starts device polling and
+    /// the store mirror, then serves until `shutdown()`. Cleans up the socket and pidfile on the
+    /// way out, then lets the lock go.
     package func run() async throws {
+        // Before the liveness probe, the unlink, the bind and the first look at the radios: two
+        // daemons started together both pass the probe, and both opening one radio is what left a
+        // stale claim on it that only a restart cleared.
+        let held = try DaemonLock.acquire(socket: config.socketPath, pidfile: config.pidfile)
+        lock.withLock { $0 = held }
+        defer { lock.withLock { $0?.release(); $0 = nil } }
         try Self.prepareSocket(path: config.socketPath)
         if let pid = config.pidfile {
             try FileManager.default.createDirectory(at: URL(fileURLWithPath: pid).deletingLastPathComponent(), withIntermediateDirectories: true)
