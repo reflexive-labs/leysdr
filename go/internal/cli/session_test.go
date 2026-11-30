@@ -14,6 +14,22 @@ import (
 	"github.com/reflexive-labs/leysdr/go/pkg/leyline"
 )
 
+// TestFriendlyBusyNamesTheHolder: a held radio whose holder the daemon names
+// keeps the daemon's sentence, which says who and what to do; one with no
+// holder named keeps the CLI's own list of usual suspects.
+func TestFriendlyBusyNamesTheHolder(t *testing.T) {
+	msg := "SDR++ (pid 412) has the NESDR SMArt v5; quit it and retry"
+	busy := &leyline.Error{Code: leyline.CodeDeviceBusy, Message: msg, Target: "dev_1"}
+	s := &verbSession{device: fakedaemon.HeldRTLSDRBy("SDR++", 412)}
+	if got := s.friendly(busy, "", 0).Error(); got != msg+"; or pick another radio with --device" {
+		t.Errorf("named holder: %q", got)
+	}
+	s = &verbSession{device: fakedaemon.HeldRTLSDR()}
+	if got := s.friendly(busy, "", 0).Error(); !strings.HasPrefix(got, "NESDR SMArt v5 is held by another program (rtl_tcp, SDR++, GQRX?)") {
+		t.Errorf("unnamed holder: %q", got)
+	}
+}
+
 // harnessStop is harness with the daemon's shutdown in the test's hands: stop
 // cancels Serve (streams end cleanly, then the server stops) and waits for it.
 func harnessStop(t *testing.T, opts fakedaemon.Options) (sock string, c *leyline.Client, stop func()) {

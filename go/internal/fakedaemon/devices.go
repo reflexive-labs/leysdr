@@ -101,6 +101,17 @@ func HeldRTLSDR() *leylinev1.DeviceDescriptor {
 	}
 }
 
+// HeldRTLSDRBy is HeldRTLSDR with its holder named, as the daemon on macOS
+// names the process that has the radio's USB interface: held_by and
+// held_by_pid. A pid equal to the daemon's own (this process's, for the fake)
+// is the daemon's stale handle.
+func HeldRTLSDRBy(name string, pid int64) *leylinev1.DeviceDescriptor {
+	d := HeldRTLSDR()
+	d.Features["held_by"] = &leylinev1.FeatureValue{Value: &leylinev1.FeatureValue_Text{Text: name}}
+	d.Features["held_by_pid"] = &leylinev1.FeatureValue{Value: &leylinev1.FeatureValue_Integer{Integer: pid}}
+	return d
+}
+
 // sidecar is the <name>.json sidecar of a .cf32|.cu8 recording (docs/reference/iq-files.md).
 type sidecar struct {
 	SampleRate uint64 `json:"sample_rate"`

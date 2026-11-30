@@ -43,11 +43,22 @@ button opens that page.
   are searched automatically; a nonstandard install can be selected with
   `LEYLINE_RTLSDR_LIBRARY=/path/to/librtlsdr.dylib` or
   `LEYLINE_HACKRF_LIBRARY=/path/to/libhackrf.dylib` in the daemon's environment.
-- Nothing else has it open. `DEVICE_BUSY: another program has the device`, or a row showing the
-  dongle `IN_USE` with a `0..0dB` gain column while nothing of yours is tuned, means another process
-  (SDR++, GQRX, `rtl_tcp`) holds it. Quit that program; the daemon re-checks with a backoff of up to
-  60 s (the `usb_claim_interface error` lines in the daemon log are librtlsdr reporting each check),
-  or tune: a capture that opens the dongle clears the flag at once.
+- Nothing else has it open. A row reading `IN_USE (other program)` with a `0..0dB` gain column
+  while nothing of yours is tuned, or `DEVICE_BUSY: another program has the <radio>`, means another
+  process (SDR++, GQRX, `rtl_tcp`) holds it. On macOS the daemon can usually name it:
+  `ley devices` reads `IN_USE (SDR++)`, `ley state` reads `in use (SDR++, pid 412)`, and a tune
+  says `SDR++ (pid 412) has the HackRF Pro; quit it and retry`. Quit that program; the daemon
+  re-checks with a backoff of up to 60 s (the `usb_claim_interface error` lines in the daemon log
+  are librtlsdr reporting each check), or tune: a capture that opens the dongle clears the flag at
+  once.
+- `a second leylined (pid 2289) has the <radio>` (`IN_USE (another leylined)`) means two daemons
+  are running, each on its own socket: a second daemon on the same socket refuses to start, with
+  `another leylined (pid N) is serving <socket>`. Stop the one you did not mean to run
+  (`kill 2289`) and retry.
+- `IN_USE (stale handle; restart the daemon)`, or `the daemon is holding a stale handle on the
+  <radio>`, means the daemon's own failed claim on the radio was never let go, and nothing can open
+  it until the daemon restarts (`ley daemon stop && ley daemon start`) or the radio is unplugged
+  and plugged back in.
 - `NOT_ANSWERING` means the radio is still plugged in but failed to answer three times running:
   its USB descriptors read empty, its opens failed, or its stream stopped and would not restart.
   The daemon stops opening it, because each open can make the driver reset it, and a dongle being

@@ -295,11 +295,57 @@ func TestGainsStringUnknownTable(t *testing.T) {
 		t.Errorf("gainsString(nil) = %q", got)
 	}
 	held := &leylinev1.DeviceDescriptor{State: leylinev1.DeviceState_IN_USE, Features: map[string]*leylinev1.FeatureValue{"held_externally": {Value: &leylinev1.FeatureValue_Flag{Flag: true}}}}
-	if got := deviceStateString(held); got != "IN_USE (other program)" {
+	if got := deviceStateString(held, 0); got != "IN_USE (other program)" {
 		t.Errorf("deviceStateString(held) = %q", got)
 	}
-	if got := deviceStateString(&leylinev1.DeviceDescriptor{State: leylinev1.DeviceState_IN_USE}); got != "IN_USE" {
+	if got := deviceStateString(&leylinev1.DeviceDescriptor{State: leylinev1.DeviceState_IN_USE}, 0); got != "IN_USE" {
 		t.Errorf("deviceStateString(in use by us) = %q", got)
+	}
+}
+
+// TestHeldWordsNameTheHolder: a held radio whose holder the daemon names says
+// who in both screens; the daemon's own pid is its stale handle, and a radio
+// with no holder named keeps "other program".
+func TestHeldWordsNameTheHolder(t *testing.T) {
+	const daemonPID = 100
+	for _, tc := range []struct {
+		name          string
+		d             *leylinev1.DeviceDescriptor
+		devices, tree string
+	}{
+		{"another program", fakedaemon.HeldRTLSDRBy("SDR++", 412), "IN_USE (SDR++)", "in use (SDR++, pid 412)"},
+		{"second daemon", fakedaemon.HeldRTLSDRBy("leylined", 2289), "IN_USE (another leylined)", "in use (another leylined, pid 2289)"},
+		{"stale handle", fakedaemon.HeldRTLSDRBy("leylined", daemonPID), "IN_USE (stale handle; restart the daemon)", "in use (stale handle; restart the daemon)"},
+		{"unknown", fakedaemon.HeldRTLSDR(), "IN_USE (other program)", "in use (other program)"},
+	} {
+		if got := deviceStateString(tc.d, daemonPID); got != tc.devices {
+			t.Errorf("%s: ley devices says %q, want %q", tc.name, got, tc.devices)
+		}
+		if got := deviceStateWords(tc.d, daemonPID); got != tc.tree {
+			t.Errorf("%s: ley state says %q, want %q", tc.name, got, tc.tree)
+		}
+	}
+	// Without the daemon's pid a holder is just named, never called stale.
+	if got := deviceStateString(fakedaemon.HeldRTLSDRBy("leylined", daemonPID), 0); got != "IN_USE (another leylined)" {
+		t.Errorf("unknown daemon pid: %q", got)
+	}
+}
+
+// TestDevicesNameTheHolder: ley devices and ley state, against a daemon whose
+// held radios name their holders, print who has each one, and the one held by
+// the daemon's own pid as a stale handle.
+func TestDevicesNameTheHolder(t *testing.T) {
+	sdr := fakedaemon.HeldRTLSDRBy("SDR++", 412)
+	stale := fakedaemon.HeldRTLSDRBy("leylined", int64(os.Getpid()))
+	stale.Model = "HackRF Pro"
+	sock, _ := harness(t, fakedaemon.Options{ExtraDevices: []*leylinev1.DeviceDescriptor{sdr, stale}})
+	out := mustRun(t, sock, "devices")
+	if !strings.Contains(out, "IN_USE (SDR++)") || !strings.Contains(out, "IN_USE (stale handle; restart the daemon)") {
+		t.Fatalf("ley devices must name each holder:\n%s", out)
+	}
+	out = mustRun(t, sock, "state")
+	if !strings.Contains(out, "in use (SDR++, pid 412)") || !strings.Contains(out, "in use (stale handle; restart the daemon)") {
+		t.Fatalf("ley state must name each holder:\n%s", out)
 	}
 }
 

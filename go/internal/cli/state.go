@@ -251,7 +251,7 @@ func stateNodes(s ui.Style, st *leylinev1.GetStateResponse) (roots, orphans []tr
 		return n
 	}
 	for _, d := range st.GetDevices() {
-		n := deviceNode(s, d)
+		n := deviceNode(s, d, st.GetDaemon().GetPid())
 		for _, c := range captures[d.DeviceId] {
 			n.kids = append(n.kids, buildCapture(c))
 		}
@@ -281,12 +281,13 @@ func stateNodes(s ui.Style, st *leylinev1.GetStateResponse) (roots, orphans []tr
 }
 
 // deviceNode is a radio: what it is, what it is doing, and its id below.
-func deviceNode(s ui.Style, d *leylinev1.DeviceDescriptor) treeNode {
+// daemonPID tells the daemon's own stale handle from another holder.
+func deviceNode(s ui.Style, d *leylinev1.DeviceDescriptor, daemonPID int64) treeNode {
 	name := d.Model
 	if name == "" {
 		name = d.DeviceId
 	}
-	n := treeNode{head: []string{name, s.Muted(d.Driver), inkState(s, deviceStateWords(d))}}
+	n := treeNode{head: []string{name, s.Muted(d.Driver), inkState(s, deviceStateWords(d, daemonPID))}}
 	n.detail = []string{s.Muted("device " + d.DeviceId)}
 	if d.Serial != "" {
 		n.detail = append(n.detail, s.Muted("serial "+d.Serial))
@@ -457,13 +458,14 @@ func writeSegments(b *strings.Builder, first, cont string, segs []string, width 
 	}
 }
 
-// deviceStateWords is the device's state as a phrase: "in use (other program)"
-// when another program holds the dongle, so the row is not mistaken for one of
-// our own captures.
-func deviceStateWords(d *leylinev1.DeviceDescriptor) string {
+// deviceStateWords is the device's state as a phrase: "in use (SDR++, pid
+// 412)" when another program holds the dongle, "in use (other program)" when
+// the daemon cannot say which, so the row is not mistaken for one of our own
+// captures (heldWords).
+func deviceStateWords(d *leylinev1.DeviceDescriptor, daemonPID int64) string {
 	s := stateWord(d.State.String())
 	if heldExternally(d) {
-		s += " (other program)"
+		s += " (" + heldWords(d, daemonPID, true) + ")"
 	}
 	return s
 }
@@ -525,7 +527,7 @@ func printStateTables(app *App, st *leylinev1.GetStateResponse) {
 	fmt.Fprintln(app.Stdout, "Devices")
 	// Wide: the Captures table below joins to a device by its id, so this
 	// screen keeps the id column `ley devices` moves behind --wide.
-	printDeviceTable(app, st.Devices, true)
+	printDeviceTable(app, st.Devices, true, st.GetDaemon().GetPid())
 	fmt.Fprintln(app.Stdout, "\nCaptures")
 	w := app.table()
 	fmt.Fprintln(w, "ID\tDEVICE\tCENTER\tRATE\tSTATE\tGAINS\tAUDIO SINKS\tCREATED BY")
