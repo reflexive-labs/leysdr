@@ -39,6 +39,10 @@ type Options struct {
 	// HideTestDecoders starts the daemon with --hide-test-decoders: its decoder list leaves out
 	// the test_only ones --no-hardware shows, as a person's daemon does.
 	HideTestDecoders bool
+	// HeldRadios start the daemon with one --test-held-radio each (MODEL, MODEL,self or
+	// MODEL,NAME,PID): a radio listed as held by another program, or by the daemon itself, that
+	// never opens, for a check of what the app says about one.
+	HeldRadios []string
 	// Label is the client label the readiness connection uses, as the daemon's log shows it.
 	Label string
 	// Env is added to the daemon's environment, as KEY=value.
@@ -129,6 +133,9 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	}
 	if o.FileScanDwellMs > 0 {
 		d.args = append(d.args, "--file-scan-dwell", strconv.Itoa(o.FileScanDwellMs))
+	}
+	for _, h := range o.HeldRadios {
+		d.args = append(d.args, "--test-held-radio", h)
 	}
 	d.bin, d.env, d.label = o.Bin, daemonEnv(os.Environ(), o), o.Label
 	if d.label == "" {

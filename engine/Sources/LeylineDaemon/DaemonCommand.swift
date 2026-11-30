@@ -82,6 +82,11 @@ struct DaemonCommand: AsyncParsableCommand {
     @Option(name: .customLong("file-scan-dwell"), help: "Development: a scan on a file device that asks for a shorter dwell dwells this many milliseconds, so its single step lasts long enough for a check scene to see the sweep in progress. A scan on any other radio is unchanged.")
     var fileScanDwell: UInt32 = 0
 
+    // Hidden: a check scene's fixture, never a person's radio (docs/dev/engine-internals.md,
+    // "Test radios that are held").
+    @Option(name: .customLong("test-held-radio"), help: ArgumentHelp("Test fixture: with --no-hardware, list a radio that reads as held and never opens: MODEL (holder unnamed), MODEL,self (the daemon's own stale handle) or MODEL,NAME,PID (repeatable).", visibility: .hidden))
+    var testHeldRadio: [String] = []
+
     func run() async throws {
         if let logFile {
             do {
@@ -102,6 +107,16 @@ struct DaemonCommand: AsyncParsableCommand {
                 FileHandle.standardError.write(Data("leylined: \(e.message).\n".utf8))
                 throw ExitCode(2)
             }
+        }
+        let heldRadios: [HeldTestDevice.Spec]
+        do {
+            guard testHeldRadio.isEmpty || noHardware else {
+                throw EngineError.invalidArgument("--test-held-radio needs --no-hardware: a test radio is never listed beside real ones")
+            }
+            heldRadios = try testHeldRadio.map(HeldTestDevice.Spec.parse)
+        } catch let e as EngineError {
+            FileHandle.standardError.write(Data("leylined: \(e.message).\n".utf8))
+            throw ExitCode(2)
         }
         let level = Logger.Level(rawValue: logLevel) ?? .info
         LoggingSystem.bootstrap { label in
@@ -125,6 +140,7 @@ struct DaemonCommand: AsyncParsableCommand {
         config.secrets = secrets
         config.fileScanDwellMs = fileScanDwell
         config.hideTestDecoders = hideTestDecoders
+        config.heldTestRadios = heldRadios
         let daemon = Daemon(config: config)
         // A write to a socket whose peer vanished (rtl_tcp dying mid-command) must be an error
         // return, never a process-killing SIGPIPE.

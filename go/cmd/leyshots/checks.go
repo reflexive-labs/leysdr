@@ -60,6 +60,49 @@ type CheckScene struct {
 	// (leylined --file-scan-dwell): its one step lasts about that long, so a sweep in progress can
 	// be seen and stopped. 0 leaves the scan's own.
 	SweepDwell float64 `yaml:"sweep_dwell"`
+	// HeldRadios are radios the scene's daemon lists as held by another program, or by the
+	// daemon itself, and never opens (leylined --test-held-radio). A scene with them may have no
+	// fixtures: the app then has no capture and shows the held radio in the device menu's head.
+	HeldRadios []HeldRadio `yaml:"held_radios"`
+}
+
+// HeldRadio is one radio of a scene's held_radios.
+type HeldRadio struct {
+	// Model is the radio's name, as the device menu shows it.
+	Model string `yaml:"model"`
+	// Holder is the process that has it; "self" is the scene's own daemon, the stale-handle
+	// case; empty names nobody.
+	Holder string `yaml:"holder"`
+	// PID is the holder's pid; required for a holder other than self.
+	PID int `yaml:"pid"`
+}
+
+// flag is the radio as leylined --test-held-radio spells it.
+func (h HeldRadio) flag() string {
+	switch h.Holder {
+	case "":
+		return h.Model
+	case "self":
+		return h.Model + ",self"
+	default:
+		return fmt.Sprintf("%s,%s,%d", h.Model, h.Holder, h.PID)
+	}
+}
+
+func (h HeldRadio) validate() error {
+	if h.Model == "" || strings.Contains(h.Model, ",") || strings.Contains(h.Holder, ",") {
+		return fmt.Errorf("held radio %q: a model is needed, and neither it nor the holder may hold a comma", h.Model)
+	}
+	if h.Holder == "self" || h.Holder == "" {
+		if h.PID != 0 {
+			return fmt.Errorf("held radio %q: a pid goes with a named holder other than self", h.Model)
+		}
+		return nil
+	}
+	if h.PID <= 0 {
+		return fmt.Errorf("held radio %q: holder %s needs a pid", h.Model, h.Holder)
+	}
+	return nil
 }
 
 // defaultCheckSize is the site shots' window.
@@ -248,9 +291,15 @@ func (s *CheckScene) validate(path func(string) string) error {
 	if s.Name == "" || filepath.Base(s.Name) != s.Name || strings.ContainsAny(s.Name, " .") {
 		return fmt.Errorf("name must be one word usable as a directory name, not %q", s.Name)
 	}
-	if len(s.Fixtures) == 0 {
-		// A staged run does not reopen a band: the app needs a channel tuned before it starts.
-		return errors.New("a check scene needs fixtures")
+	if len(s.Fixtures) == 0 && len(s.HeldRadios) == 0 {
+		// A staged run does not reopen a band: the app needs a channel tuned before it starts,
+		// unless the scene is about a radio it cannot open.
+		return errors.New("a check scene needs fixtures or held_radios")
+	}
+	for _, h := range s.HeldRadios {
+		if err := h.validate(); err != nil {
+			return err
+		}
 	}
 	if len(s.App) == 0 {
 		return errors.New("a check scene needs at least one app command")

@@ -59,6 +59,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
                 leyPath: String? = nil, conversationTiming: ConversationStore.Timing? = nil,
                 fileScanDwellMs: UInt32 = 0, decodeStallAfter: Duration? = nil,
                 captureStallAfter: Duration? = nil, captureReopenAfter: Duration? = nil,
+                heldTestRadios: [HeldTestDevice.Spec] = [],
                 _ body: @escaping @Sendable (DaemonClients) async throws -> Void) async throws {
     // Every logger the daemon makes goes through the capture's handler, so a test can read the log.
     _ = LogCapture.shared
@@ -95,6 +96,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
     config.programLocator = ProgramLocator(directories: [], searchPath: [])
     if let conversationTiming { config.conversationTiming = conversationTiming }
     config.fileScanDwellMs = fileScanDwellMs
+    config.heldTestRadios = heldTestRadios
     if let decodeStallAfter { config.decodeStallAfter = decodeStallAfter }
     if let captureStallAfter { config.captureStallAfter = captureStallAfter }
     if let captureReopenAfter { config.captureReopenAfter = captureReopenAfter }
@@ -207,7 +209,7 @@ func errorCode(_ error: any Error) -> (code: String, trailer: Leyline_V1_ErrorDe
 /// The drivers a test daemon may list: the radios a test attaches itself. A local radio (an
 /// RTL-SDR, a HackRF) in the list means the daemon enumerated the machine's hardware, which
 /// `withDaemon` never allows, so it fails the test rather than being filtered out.
-let testDeviceDrivers: Set<String> = ["file", "rtltcp", "synthetic", "test", "test-virtual"]
+let testDeviceDrivers: Set<String> = ["file", "rtltcp", "synthetic", "test", "test-held", "test-virtual"]
 
 /// The devices a test created, failing on any local radio among them.
 func testDevices(_ devices: [Leyline_V1_DeviceDescriptor],

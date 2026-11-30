@@ -204,6 +204,28 @@ func TestChecksFile(t *testing.T) {
 	}
 }
 
+// A scene of held radios needs no fixture, and each radio becomes leylined's spelling.
+func TestHeldRadios(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scenes.yaml")
+	body := "scenes:\n  - name: s\n    held_radios: [{model: HackRF One, holder: SDR++, pid: 4242}, " +
+		"{model: RTL-SDR Blog V4, holder: self}, {model: NESDR}]\n    app: [{cmd: state}]\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadChecks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, h := range f.Scenes[0].HeldRadios {
+		got = append(got, h.flag())
+	}
+	want := []string{"HackRF One,SDR++,4242", "RTL-SDR Blog V4,self", "NESDR"}
+	if !slices.Equal(got, want) {
+		t.Errorf("flags %q, want %q", got, want)
+	}
+}
+
 func TestLoadChecksRejects(t *testing.T) {
 	cases := map[string]string{
 		"no fixtures":        "app: [{cmd: state}]",
@@ -261,6 +283,10 @@ func TestLoadChecksRejects(t *testing.T) {
 		"bad log regex":      "fixtures: [{name: x}]\n    app: [{cmd: state, expect_log: [\"[\"]}]",
 		"negative dwell":     "fixtures: [{name: x}]\n    sweep_dwell: -1\n    app: [{cmd: state}]",
 		"endless dwell":      "fixtures: [{name: x}]\n    sweep_dwell: 600\n    app: [{cmd: state}]",
+		"held sans model":    "held_radios: [{holder: self}]\n    app: [{cmd: state}]",
+		"held sans pid":      "held_radios: [{model: a, holder: b}]\n    app: [{cmd: state}]",
+		"held self pid":      "held_radios: [{model: a, holder: self, pid: 4}]\n    app: [{cmd: state}]",
+		"held comma":         "held_radios: [{model: \"a,b\", holder: self}]\n    app: [{cmd: state}]",
 	}
 	for name, body := range cases {
 		path := filepath.Join(t.TempDir(), "scenes.yaml")

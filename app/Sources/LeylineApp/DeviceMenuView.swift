@@ -118,9 +118,22 @@ struct DeviceMenuView: View {
                 Text(d.model.isEmpty ? d.driver : d.model).font(Theme.Font.menuTitle)
                     .foregroundStyle(Theme.ink)
             }
-            Text(
-                "\(RadioHealth.stateWords(d, daemonPID: pid))\(d.serial.isEmpty ? "" : " · serial \(d.serial)")"
-            )
+            // One line when it fits; else the serial on a line of its own, so a held radio's
+            // longer state words never break the serial in two.
+            let state = RadioHealth.stateWords(d, daemonPID: pid)
+            Group {
+                if d.serial.isEmpty {
+                    Text(state)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(state) · serial \(d.serial)").lineLimit(1)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(state)
+                            Text("serial \(d.serial)")
+                        }
+                    }
+                }
+            }
             .font(Theme.Font.valueSmall).foregroundStyle(Theme.inkMuted)
             // A radio the daemon has stopped opening: what to do, in the daemon's sentence.
             if let advice = RadioHealth.advice(d) {

@@ -66,6 +66,10 @@ package final class Daemon: Sendable {
         /// `--no-hardware`, which lists them otherwise (`listsTestOnly`). A site scene's daemon sets
         /// it, so its pictures show the decoders a person's app lists.
         package var hideTestDecoders = false
+        /// `--test-held-radio`: radios hosted at start that read as held by another program or by
+        /// the daemon itself and refuse every open (`HeldTestDevice`), for check scenes. Only a
+        /// daemon that does not enumerate hardware hosts them.
+        package var heldTestRadios: [HeldTestDevice.Spec] = []
 
         /// Whether ListDecoders includes the `test_only` manifests: under `--no-hardware`, unless
         /// `--hide-test-decoders`.
@@ -271,6 +275,7 @@ package final class Daemon: Sendable {
         // restart ends a recording (docs/design/recording.md, "Retune, detach and restart").
         await jobs.repairRecordings()
         await attachRemoteDongles()
+        await attachHeldTestRadios()
         await store.startDeviceMirror()
         await store.startStallWatch(after: config.captureStallAfter, reopenAfter: config.captureReopenAfter)
         await streams.install()
@@ -340,6 +345,25 @@ package final class Daemon: Sendable {
             } catch {
                 log.error("rtl_tcp \(ep.host):\(ep.port): \(error)")
                 await device.close()
+            }
+        }
+    }
+
+    /// Hosts each `--test-held-radio`, in the order given, under `--no-hardware` only: a daemon
+    /// with the machine's radios never lists a made-up one beside them.
+    func attachHeldTestRadios() async {
+        guard !config.heldTestRadios.isEmpty else { return }
+        guard !config.enumerateHardware else {
+            log.warning("--test-held-radio is for a daemon with --no-hardware; no test radio hosted")
+            return
+        }
+        for (i, spec) in config.heldTestRadios.enumerated() {
+            let device = HeldTestDevice(spec: spec, index: i + 1)
+            do {
+                let id = try await registry.attachVirtualDevice(device, origin: .operatorFlag).descriptor.id.string
+                log.notice("test radio \(spec.model) hosted as \(id), held (\(spec.holder)); it never opens")
+            } catch {
+                log.error("test radio \(spec.model): \(error)")
             }
         }
     }
