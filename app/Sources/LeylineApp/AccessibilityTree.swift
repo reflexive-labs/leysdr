@@ -367,11 +367,14 @@ extension View {
         /// The kinds of answer `text` has logged, so each is logged once a run.
         @MainActor private static var oddAnswers: Set<String> = []
 
-        /// The roles whose elements say whether they are enabled.
+        /// The roles whose elements say whether they are enabled. A disabled slider's value
+        /// indicator reads disabled through the API (the volume slider with no sink), so it is
+        /// asked too. A group is not: AppKit's own answer disabled here and enabled through the
+        /// API, so a disabled SwiftUI group (a held radio's squelch track) reads enabled.
         private static let enablable: Set<NSAccessibility.Role> = [
             .button, .checkBox, .radioButton, .popUpButton, .menuButton, .slider, .textField,
             .comboBox, .incrementor, .disclosureTriangle, .link, .menuItem,
-            .textArea, .colorWell,
+            .textArea, .colorWell, .valueIndicator,
         ]
 
         /// The children the API would list: an element that is not one of its own (an ignored
