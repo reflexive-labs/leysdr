@@ -27,6 +27,10 @@ What changed for someone using Leyline, newest first. Each released version has 
   because you are listening somewhere else, and that nothing of yours was moved; asked later, it
   says how often the automation fired, which recordings it made and where its note is. It asks
   first only before an automation that sends to a webhook or runs longer than a day.
+- **An automation that listens goes quiet when the transmission ends.** When nobody had a
+  channel for it to move, an automation's listen opened one of its own and left it playing noise
+  after the carrier dropped. That channel now closes with the carrier, and when the assistant
+  already tuned a channel for you the automation moves that one instead of opening a second.
 - **An automation watches a band while you listen inside it.** Listening on GMRS channel 18 no
   longer makes an automation on the 462 MHz channels wait: when your channel and the band fit
   in one capture, the daemon moves the radio's centre under your channel, which stays where it

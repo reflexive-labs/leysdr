@@ -300,7 +300,18 @@ actor AutomationRuntime {
         guard let listening = entry.listening, listening.carrierID == carrier.id else { return }
         armed[id]?.listening = nil
         guard let next = entry.fold?.up.filter({ $0.id != carrier.id }).max(by: { $0.peakSNRDB < $1.peakSNRDB }),
-              case .carrier(let trigger)? = entry.automation.when.kind else { return }
+              case .carrier(let trigger)? = entry.automation.when.kind
+        else {
+            // Nothing is up: a channel listen made of its own goes with the carrier, sink and
+            // all, or it would play the empty frequency's noise until somebody stopped it. The
+            // owner's channel stays where it was moved; it is theirs, with their squelch.
+            if let own = entry.ownChannel, own == listening.channelID {
+                armed[id]?.ownChannel = nil
+                await session.destroyChannel(id: own, by: Self.identity(entry.automation), engineAlreadyClosed: false)
+                log.info("\(id): \(fmt(carrier.centerHz)) went down; stopped listening")
+            }
+            return
+        }
         let words = await tune(id, to: next, trigger)
         log.info("\(id): \(fmt(carrier.centerHz)) went down; \(words)")
     }
@@ -488,11 +499,24 @@ actor AutomationRuntime {
         let hz = Self.planChannel(carrier.centerHz, trigger)?.hz ?? carrier.centerHz
         let mode = trigger.mode == .unspecified ? Leyline_V1_DemodMode.nfm : trigger.mode
         let offset = Int64(hz) - Int64(centre)
-        var ownerID = automation.createdBy.clientID
-        if !automation.conversationID.isEmpty, let started = await starter(automation.conversationID), !started.clientID.isEmpty {
-            ownerID = started.clientID
+        // The starter's channel first, then the maker's: the assistant's own kept channel is what
+        // the person hears when it tuned for them, and a second channel beside it would play
+        // twice.
+        var owners = [automation.createdBy.clientID]
+        if !automation.conversationID.isEmpty, let started = await starter(automation.conversationID), !started.clientID.isEmpty,
+           started.clientID != automation.createdBy.clientID
+        {
+            owners.insert(started.clientID, at: 0)
         }
-        let theirs = await session.channelsOwned(by: ownerID, on: captureID).first
+        var ownerID = owners[0]
+        var theirs: ChannelID?
+        for owner in owners where !owner.isEmpty {
+            if let found = await session.channelsOwned(by: owner, on: captureID).first {
+                ownerID = owner
+                theirs = found
+                break
+            }
+        }
         var channel: ChannelID
         var words: String
         if let theirs {

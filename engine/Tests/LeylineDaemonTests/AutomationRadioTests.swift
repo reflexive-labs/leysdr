@@ -155,6 +155,16 @@ final class AutomationRadioTests: XCTestCase {
             let manifest = await c.daemon.jobs.recordings.manifest(jobID: recordID)
             XCTAssertGreaterThanOrEqual(manifest?.parts.count ?? 0, 1, "the transmission is a part")
 
+            // With the carrier down and no other up, the channel listen made is gone, so nothing
+            // plays the empty frequency's noise.
+            var own = channels
+            let quiet = ContinuousClock.now.advanced(by: .seconds(10))
+            while !own.isEmpty, ContinuousClock.now < quiet {
+                try await Task.sleep(nanoseconds: 100_000_000)
+                own = try await self.state(c).channels.filter { $0.owner.clientID == made.automationID }
+            }
+            XCTAssertTrue(own.isEmpty, "listen's own channel goes when its carrier drops")
+
             let cancelled = try await c.automations.cancelAutomation(.with { $0.automationID = made.automationID }, metadata: testMetadata)
             XCTAssertEqual(cancelled.state, .automationCancelled)
             XCTAssertFalse(cancelled.hasRadio, "an ended automation holds no radio")

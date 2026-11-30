@@ -191,7 +191,10 @@ here: the mode, band name and plan channels ride on `CarrierTrigger`, because th
 no band plan, and `ley automations create` fills them; a conversation is needed only with a
 wake; listen's owner is the conversation's starter, else the automation's creator, and with no
 channel of the owner's on the capture the automation keeps its own (the second open question,
-as assumed); each action kind appears once in a `then`; an automation runs at most 3 recordings
+as assumed; revised 2026-11-30 after a real carrier: the creator's channel is moved when the
+starter has none, which is the assistant's kept channel the app plays, and a channel listen made
+of its own lasts only as long as a carrier is up, since left open it played the empty
+frequency's noise with no squelch until somebody stopped it); each action kind appears once in a `then`; an automation runs at most 3 recordings
 at once; `edge: BOTH` fires at the up edge and tells the note and the wake of the down edge
 without counting it; a note or a notify works on a schedule too. `band_keyed` is a new fixture,
 a carrier a monitor sees keyed on and off. Deferred: `ley monitor` moving onto the daemon's fold
