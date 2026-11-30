@@ -42,8 +42,13 @@ extension JobStore {
 
     /// Starts the MONITOR job an automation holds, owned by the automation (`owner`), so no
     /// client's departure ends it. It ends when the automation cancels it.
+    ///
+    /// `forgetAfterMs` is the automation's hang: a carrier the monitor has not detected for that
+    /// long is one the automation's fold has let go down, so the monitor forgets it too and the
+    /// next transmission there is published with its own SNR and look counts (`MonitorFold`).
     func startHeldMonitor(range: ClosedRange<UInt64>, deviceID: String, owner: ClientContext,
                           retryAfter: Duration = JobStore.heldMonitorRetry,
+                          forgetAfterMs: Int64 = Int64(CarrierFold.Rules.defaultHangMs),
                           listener: @escaping HeldMonitorListener) async -> JobID
     {
         let id = JobID()
@@ -60,7 +65,8 @@ extension JobStore {
         job.statusDetail = "starting"
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.runHeldMonitor(id, range: range, deviceID: deviceID, retryAfter: retryAfter, listener: listener)
+            await self.runHeldMonitor(id, range: range, deviceID: deviceID, retryAfter: retryAfter,
+                                      forgetAfterMs: forgetAfterMs, listener: listener)
         }
         entries[id] = Entry(proto: job, scan: nil, task: task, ownerClientID: owner.id)
         order.append(id)
@@ -80,7 +86,7 @@ extension JobStore {
     }
 
     private func runHeldMonitor(_ id: JobID, range: ClosedRange<UInt64>, deviceID: String, retryAfter: Duration,
-                                listener: @escaping HeldMonitorListener) async
+                                forgetAfterMs: Int64, listener: @escaping HeldMonitorListener) async
     {
         let wanted = deviceID.isEmpty ? nil : DeviceID(string: deviceID)
         let band = "\(fmtMHz(range.lowerBound)) to \(fmtMHz(range.upperBound))"
@@ -152,7 +158,8 @@ extension JobStore {
                 await setLiveState(id, .running, detail)
                 await listener(.holding(captureID: lease.captureID, detail: detail))
                 let rate = await lease.engineSnapshot.sampleRate
-                let runner = runWatch(lease: lease, range: range, centerHz: centre, listener: listener)
+                let runner = runWatch(lease: lease, range: range, centerHz: centre, forgetAfterMs: forgetAfterMs,
+                                      listener: listener)
                 let ended = await watchUntilMoved(lease, centerHz: centre, sampleRate: rate)
                 runner.cancel()
                 heard += await runner.value
@@ -202,18 +209,19 @@ extension JobStore {
     /// The monitor's detector on the lease, until it is cancelled: each detection goes on the
     /// telemetry plane and to the listener. Its value is how many detections it published.
     private func runWatch(lease: SessionCaptureLease, range: ClosedRange<UInt64>, centerHz: UInt64,
-                          listener: @escaping HeldMonitorListener) -> Task<Int, Never>
+                          forgetAfterMs: Int64, listener: @escaping HeldMonitorListener) -> Task<Int, Never>
     {
         let captureID = lease.captureID
         return Task { [weak self] in
             let hopAt = await lease.sampleIndex
             let result = await MonitorRunner.run(lease: lease, believe: range, centerHz: centerHz, hopAt: hopAt, durationMs: 0,
+                                                 forgetAfterMs: forgetAfterMs,
                                                  onHit: { hit in
                                                      guard let self else { return }
                                                      await self.detected(hit, captureID: captureID)
                                                      await listener(.detection(await self.proto(hit, captureID: captureID)))
                                                  })
-            return result.hits.count
+            return result.hits.count + result.forgotten
         }
     }
 

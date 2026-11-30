@@ -328,6 +328,32 @@ final class AutomationRadioTests: XCTestCase {
         }
     }
 
+    /// ON AIR is the share of a carrier's own span it was heard in, however long the automation
+    /// has been watching: band_keyed's carrier is solid while it is keyed, so its second and later
+    /// transmissions read as the first does. Counted from the start of the watch, as `ley monitor`
+    /// counts a watch with an end, each read lower than the last, and 0% after an hour.
+    func testOnAirIsOfTheCarriersOwnSpanNotTheWholeWatch() async throws {
+        try await withDaemon(automationRadioTiming: radioTiming()) { c in
+            _ = try await self.attach(c)
+            let made = try await c.automations.createAutomation(self.carrier([Self.note("air.md", "{edge} {on_air} {snr}")], edge: .both),
+                                                                metadata: testMetadata)
+            var downs: [Substring] = []
+            let deadline = ContinuousClock.now.advanced(by: .seconds(40))
+            while downs.count < 3, ContinuousClock.now < deadline {
+                try await Task.sleep(nanoseconds: 250_000_000)
+                let text = (try? await self.note(c, "air.md")) ?? ""
+                downs = text.split(separator: "\n").filter { $0.hasPrefix("down ") }
+            }
+            XCTAssertGreaterThanOrEqual(downs.count, 3, "three transmissions never went down: \(downs)")
+            for line in downs {
+                let fields = line.split(separator: " ")
+                let percent = fields.count > 1 ? Int(fields[1].dropLast()) : nil
+                XCTAssertGreaterThanOrEqual(percent ?? -1, 80, "a solid carrier's ON AIR, in \(line)")
+            }
+            _ = try await c.automations.cancelAutomation(.with { $0.automationID = made.automationID }, metadata: testMetadata)
+        }
+    }
+
     // MARK: The wake
 
     func testARadioWakeReachesTheWorkerWithTheEvent() async throws {

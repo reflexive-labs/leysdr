@@ -32,7 +32,10 @@ enum MonitorRunner {
 
     /// What a watch found, and whether it ran to the end.
     struct Result: Sendable {
+        /// The carriers the watch held when it ended: every one it heard, unless it forgets.
         var hits: [ScanHit]
+        /// Carriers a watch that forgets (`forgetAfterMs`) had let go of before it ended.
+        var forgotten = 0
         /// Median local floor across the believed window, for the status line. NaN if it saw none.
         var floorDBFS: Double
         /// Rows the detector actually believed -- the denominator of every hit's evidence ratio.
@@ -46,8 +49,13 @@ enum MonitorRunner {
     /// moment it was tuned, so the settle window after the tune is discarded by the same arithmetic
     /// a sweep uses after a hop. `onHit` is called as carriers are found or updated, so a carrier
     /// that stays up re-publishes with a growing last_seen -- which is what lets the client time it.
+    ///
+    /// `forgetAfterMs` is for a watch with no end (a held monitor): a carrier nothing has been
+    /// folded into for that long is forgotten, so the next detection there is a new carrier with
+    /// readings of its own (`MonitorFold`). 0 keeps every carrier for the whole watch, which is
+    /// what `ley monitor`'s log is made from.
     static func run(lease: any CaptureLease, believe: ClosedRange<UInt64>, centerHz: UInt64,
-                    hopAt: UInt64, durationMs: Int64,
+                    hopAt: UInt64, durationMs: Int64, forgetAfterMs: Int64 = 0,
                     onHit: @Sendable (ScanHit) async -> Void) async -> Result
     {
         let collector = RowCollector(bins: bins)
@@ -77,9 +85,8 @@ enum MonitorRunner {
         var floorBuf = [Float](repeating: 0, count: sub.actualBins)
         var scratch = [Float](repeating: 0, count: 2 * SpectrumDetect.referenceBins)
 
-        var hits: [ScanHit] = []
+        var fold = MonitorFold(forgetAfterSamples: UInt64(Swift.max(0, forgetAfterMs)) * UInt64(lease.sampleRateHz) / 1000)
         var floors: [Double] = []
-        var believedRows = 0
         // A monitor never retunes, so no operation inside the loop can surface a device error: rows
         // simply stop arriving if the radio goes away, and the watch ends at its duration. The
         // field stays for symmetry with a sweep's Result and to leave room for a future liveness
@@ -98,7 +105,7 @@ enum MonitorRunner {
             for row in collector.drain() {
                 guard row.centerHz == centerHz, row.looks > 0, row.bins > 0,
                       row.time.sampleIndex >= believeFrom else { continue }
-                believedRows += 1
+                fold.beginRow(at: row.time)
                 let found = power.withUnsafeMutableBufferPointer { p in
                     floorBuf.withUnsafeMutableBufferPointer { f in
                         scratch.withUnsafeMutableBufferPointer { sc in
@@ -120,22 +127,89 @@ enum MonitorRunner {
                 }
                 if windowFloor.isFinite { floors.append(windowFloor) }
                 for h in found {
-                    // Fold keeping first/last seen and peak SNR, as a sweep folds within one step,
-                    // then re-publish the carrier's current state: each believed row was a chance
-                    // to detect it, so `looks_possible` is the believed-row count.
-                    ScanRunner.fold(h, at: row.time, into: &hits)
-                    if let i = hits.firstIndex(where: { ScanRunner.near($0.centerHz, h.centerHz, $0.bandwidthHz) }) {
-                        hits[i].looksPossible = UInt32(believedRows)
-                        await onHit(hits[i])
-                    }
+                    if let hit = fold.add(h, at: row.time) { await onHit(hit) }
                 }
             }
         }
-        for i in hits.indices { hits[i].looksPossible = UInt32(Swift.max(Int(hits[i].looks), believedRows)) }
+        let believedRows = fold.believedRows
         if believedRows == 0 {
             Self.log.warning("monitor at \(centerHz) Hz saw no rows it could believe")
         }
         let floor = floors.isEmpty ? Double.nan : floors.sorted()[floors.count / 2]
-        return Result(hits: hits, floorDBFS: floor, believedRows: believedRows, failure: failure)
+        return Result(hits: fold.finish(), forgotten: fold.forgotten, floorDBFS: floor, believedRows: believedRows,
+                      failure: failure)
+    }
+}
+
+/// The carriers one watch holds, row by row.
+///
+/// It folds each hit as a sweep folds within one step (`ScanRunner.fold`: first and last seen,
+/// the strongest reading's centre, width and SNR, one look per row) and hands back the carrier's
+/// state to publish. Each believed row was a chance to detect a carrier, so `looks_possible` is
+/// a count of believed rows.
+///
+/// A watch with an end counts them from its start: `ley monitor`'s ON AIR is the share of the
+/// whole watch a carrier was heard in. A watch with no end cannot, and cannot keep a carrier's
+/// strongest reading for ever either. Three hours into a held monitor every carrier read
+/// "on air 0%", and a weak transmission on a channel a strong one had used was published with the
+/// strong one's SNR, 70 dB for a 9 dB carrier, because both folded into the one carrier the
+/// watch had kept since. So a watch that forgets (`forgetAfterSamples` > 0) drops a carrier
+/// nothing has been folded into for that long, and counts a carrier's `looks_possible` from the
+/// row that first saw it: its readings are those of one transmission.
+///
+/// Pure: times are the rows' own.
+struct MonitorFold: Sendable {
+    /// How long after its last sighting a carrier is forgotten, in capture samples; 0 never.
+    let forgetAfterSamples: UInt64
+    private(set) var hits: [ScanHit] = []
+    /// The believed-row count at each carrier's first sighting, beside `hits`.
+    private var firstRow: [Int] = []
+    /// Rows the detector believed: the denominator of every carrier's evidence ratio.
+    private(set) var believedRows = 0
+    /// Carriers forgotten so far.
+    private(set) var forgotten = 0
+
+    init(forgetAfterSamples: UInt64 = 0) {
+        self.forgetAfterSamples = forgetAfterSamples
+    }
+
+    /// Counts a believed row, and forgets the carriers that have been gone too long as of it.
+    mutating func beginRow(at time: SampleTime) {
+        believedRows += 1
+        guard forgetAfterSamples > 0 else { return }
+        var kept: [ScanHit] = []
+        var keptFirst: [Int] = []
+        for (hit, first) in zip(hits, firstRow) {
+            let last = hit.lastSeen.sampleIndex
+            if time.sampleIndex > last, time.sampleIndex - last > forgetAfterSamples {
+                forgotten += 1
+            } else {
+                kept.append(hit)
+                keptFirst.append(first)
+            }
+        }
+        hits = kept
+        firstRow = keptFirst
+    }
+
+    /// Folds one hit of the row `beginRow` counted: the carrier it belongs to, as it now stands.
+    mutating func add(_ h: SpectrumDetect.Hit, at time: SampleTime) -> ScanHit? {
+        ScanRunner.fold(h, at: time, into: &hits)
+        // `fold` appends a new carrier and never reorders the list.
+        while firstRow.count < hits.count { firstRow.append(believedRows) }
+        guard let i = hits.firstIndex(where: { ScanRunner.near($0.centerHz, h.centerHz, $0.bandwidthHz) }) else { return nil }
+        hits[i].looksPossible = UInt32(possible(i))
+        return hits[i]
+    }
+
+    /// The carriers held at the end of the watch, each with its final `looks_possible`.
+    mutating func finish() -> [ScanHit] {
+        for i in hits.indices { hits[i].looksPossible = UInt32(Swift.max(Int(hits[i].looks), possible(i))) }
+        return hits
+    }
+
+    /// The rows that could have seen carrier `i`: all of them, or those since its first sighting.
+    private func possible(_ i: Int) -> Int {
+        forgetAfterSamples > 0 ? believedRows - firstRow[i] + 1 : believedRows
     }
 }

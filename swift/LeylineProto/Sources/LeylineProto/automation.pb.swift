@@ -913,7 +913,7 @@ public nonisolated struct Leyline_V1_AutomationCarrier: Sendable {
   public var lastSeenNs: Int64 = 0
 
   /// The detector's looks over looks_possible, ley monitor's ON AIR: the share of the monitor's
-  /// rows up to its last sighting that saw it.
+  /// rows from its first sighting to its last that saw it.
   public var onAir: Double = 0
 
   /// the plan channel on it (CarrierTrigger.channels), or empty

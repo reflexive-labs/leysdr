@@ -1707,7 +1707,7 @@ type AutomationCarrier struct {
 	FirstSeenNs int64                  `protobuf:"varint,4,opt,name=first_seen_ns,json=firstSeenNs,proto3" json:"first_seen_ns,omitempty"` // CLOCK_REALTIME
 	LastSeenNs  int64                  `protobuf:"varint,5,opt,name=last_seen_ns,json=lastSeenNs,proto3" json:"last_seen_ns,omitempty"`    // CLOCK_REALTIME
 	// The detector's looks over looks_possible, ley monitor's ON AIR: the share of the monitor's
-	// rows up to its last sighting that saw it.
+	// rows from its first sighting to its last that saw it.
 	OnAir         float64 `protobuf:"fixed64,6,opt,name=on_air,json=onAir,proto3" json:"on_air,omitempty"`
 	Channel       string  `protobuf:"bytes,7,opt,name=channel,proto3" json:"channel,omitempty"` // the plan channel on it (CarrierTrigger.channels), or empty
 	unknownFields protoimpl.UnknownFields

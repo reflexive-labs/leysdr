@@ -1157,7 +1157,13 @@ client's departure ends it, and `describe` names it "the automation \"…\"".
 - **A carrier `when`** holds a monitor on its range: a `MONITOR` job owned by the automation
   (`JobStore.startHeldMonitor`, `JobStore+HeldMonitor.swift`), whose detections go on the
   telemetry plane as any monitor's do and to the runtime's `CarrierFold`. The fold expires on a
-  250 ms tick; each up edge, and each down edge the trigger's `edge` asks for, is a firing.
+  250 ms tick; each up edge, and each down edge the trigger's `edge` asks for, is a firing. A
+  `ley monitor` keeps each carrier's strongest reading and counts its `looks_possible` from the
+  start of the watch, which is what its log reports; a held monitor has no end, so it forgets a
+  carrier it has not detected for the trigger's `hang_ms` and counts `looks_possible` from the
+  row that first saw it (`MonitorFold`, `MonitorRunner.swift`). Each detection it publishes then
+  carries the SNR, centre and look counts of one transmission, not of everything heard on that
+  frequency since the automation began.
 - **A record `when`** subscribes to `RecordHub` (all, one job or one protocol, live only) and
   fires on each record `matches` its predicate.
 - **A job `when`** reads the event plane and fires once for each job and state it names (the

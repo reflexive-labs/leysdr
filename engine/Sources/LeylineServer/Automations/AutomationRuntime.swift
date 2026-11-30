@@ -142,14 +142,16 @@ actor AutomationRuntime {
         var entry = Armed(automation: automation)
         switch automation.when.kind {
         case .carrier(let trigger)?:
-            entry.fold = CarrierFold(rules: CarrierFold.Rules(trigger))
+            let rules = CarrierFold.Rules(trigger)
+            entry.fold = CarrierFold(rules: rules)
             entry.radio.state = .waiting
             entry.radio.detail = "starting"
             entry.radio.sinceNs = timing.now()
             armed[id] = entry
             let range = trigger.range.minHz ... trigger.range.maxHz
             let monitor = await jobs.startHeldMonitor(range: range, deviceID: trigger.deviceID, owner: Self.identity(automation),
-                                                      retryAfter: timing.retryAfter) { [weak self] event in
+                                                      retryAfter: timing.retryAfter,
+                                                      forgetAfterMs: rules.hangNs / 1_000_000) { [weak self] event in
                 await self?.heard(id, event)
             }
             armed[id]?.monitor = monitor

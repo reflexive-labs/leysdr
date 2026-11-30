@@ -245,7 +245,7 @@ message AutomationCarrier {
   int64 first_seen_ns = 4;             // CLOCK_REALTIME
   int64 last_seen_ns = 5;              // CLOCK_REALTIME
   // The detector's looks over looks_possible, ley monitor's ON AIR: the share of the monitor's
-  // rows up to its last sighting that saw it.
+  // rows from its first sighting to its last that saw it.
   double on_air = 6;
   string channel = 7;                  // the plan channel on it (CarrierTrigger.channels), or empty
 }
