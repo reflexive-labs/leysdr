@@ -260,6 +260,8 @@ extension SessionStore {
     func describe(_ client: ClientContext) async -> String {
         switch client.kind {
         case "job":
+            // An automation acts as a job, under its own id (AutomationRuntime).
+            if client.id.hasPrefix("auto_") { return "the automation \(client.label)" }
             let job = await jobsProvider?().first { $0.jobID == client.id }
             switch job?.config {
             case .scan?: return "a scan"

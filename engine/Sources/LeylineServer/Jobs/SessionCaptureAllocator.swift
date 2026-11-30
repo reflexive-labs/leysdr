@@ -468,6 +468,114 @@ actor SessionCaptureAllocator: CaptureAllocator {
         return progress.declined(walk)
     }
 
+    // MARK: A held watch (carrier automations)
+
+    /// Where an automation's monitor goes, and the lease it holds it by.
+    enum WatchAllocation: Sendable {
+        /// A capture whose analysable window already holds the range: nothing moves, and the watch
+        /// runs at the capture's centre.
+        case shared(SessionCaptureLease, centerHz: UInt64)
+        /// A capture made for the watch, or one borrowed and free to retune: the watch tunes it.
+        case placed(SessionCaptureLease)
+        case declined(code: String, reason: String)
+    }
+
+    /// A monitor that an automation holds for hours rather than a sweep's seconds, so it is not
+    /// exclusive: its claim is an IQ claim of JOB priority that covers the range, which a person's
+    /// tune displaces as it would a decoder's, and which keeps other jobs from moving the capture
+    /// without `take_over` (docs/design/claims.md). A capture that already holds the range in its
+    /// analysable window, either side of the DC hole, is shared as it is; otherwise the sweep's
+    /// walk finds an idle radio or a capture nobody is using. The lease's release takes the claim
+    /// off; a capture made for the watch then goes, and one it moved goes back (CL-4).
+    func allocateWatch(range: ClosedRange<UInt64>, deviceID wanted: DeviceID?, job: JobID) async -> WatchAllocation {
+        let state = await store.snapshot(scope: .daemon)
+        let width = range.upperBound - range.lowerBound
+        let need = SessionStore.ClaimNeed.covers(frequencyHz: range.lowerBound + width / 2, bandwidthHz: UInt32(clamping: width))
+        for cap in state.captures {
+            if let wanted, cap.deviceID != wanted.string { continue }
+            guard !cap.claims.contains(where: { $0.kind == .claimSweep }), cap.sampleRate > 0,
+                  Self.watchable(range, centerHz: cap.centerHz, sampleRate: cap.sampleRate),
+                  let id = CaptureID(string: cap.captureID), let deviceID = DeviceID(string: cap.deviceID),
+                  let claim = await store.addClaim(on: id, holder: .job(job), kind: .claimIq, priority: .priorityJob, need: need)
+            else { continue }
+            guard let lease = await watchLease(id, deviceID: deviceID, job: job, claim: claim) else {
+                await store.releaseClaim(claim, on: id)
+                continue
+            }
+            return .shared(lease, centerHz: cap.centerHz)
+        }
+        let walk = CapturePlanner.walk(.sweep(rangeHz: range, deviceID: wanted?.string, takeOver: false), state: state)
+        var progress = Progress(walk)
+        for step in walk.steps {
+            guard case .attempt(let plan) = step else {
+                progress.pass(step)
+                continue
+            }
+            switch plan {
+            case .retune(let captureID, _, _, _):
+                guard let id = CaptureID(string: captureID),
+                      let cap = state.captures.first(where: { $0.captureID == captureID }),
+                      let deviceID = DeviceID(string: cap.deviceID),
+                      let claim = await store.addClaim(on: id, holder: .job(job), kind: .claimIq, priority: .priorityJob, need: need)
+                else { continue }
+                guard !(await store.isSwept(id)), let lease = await watchLease(id, deviceID: deviceID, job: job, claim: claim) else {
+                    await store.releaseClaim(claim, on: id)
+                    continue
+                }
+                let snap = await lease.engineSnapshot
+                await store.noteReturnPoint(.init(claim: claim, mover: .job(job), centerHz: snap.centerHz, sampleRate: snap.sampleRate,
+                                                  personMoves: await store.personMoves(id)), on: id)
+                return .placed(lease)
+            case .create(let device, let centre, let rate):
+                guard let deviceID = DeviceID(string: device) else { continue }
+                do {
+                    let id = try await store.createCapture(deviceID: deviceID, centerHz: centre, sampleRate: rate, by: .daemon).id
+                    await store.holdByClaims(id)
+                    guard let claim = await store.addClaim(on: id, holder: .job(job), kind: .claimIq, priority: .priorityJob, need: need),
+                          let lease = await watchLease(id, deviceID: deviceID, job: job, claim: claim)
+                    else {
+                        await store.destroyCapture(id: id, by: .daemon)
+                        continue
+                    }
+                    // The radio is the watch's own: its gain is pinned as a sweep's is, so an SNR
+                    // means the same at the end of an hour as at the start.
+                    await lease.pinGain(device: await store.registry.device(id: deviceID))
+                    return .placed(lease)
+                } catch {
+                    progress.failed((error as? EngineError)?.message ?? "\(error)")
+                }
+            case .share, .decline:
+                continue
+            }
+        }
+        guard case .declined(let code, let reason) = progress.declined(walk) else {
+            return .declined(code: EngineError.Code.noDevice, reason: "no radio could be allocated")
+        }
+        return .declined(code: code, reason: reason)
+    }
+
+    /// Whether a monitor at `centerHz` can analyse `range`: all of it on one side of centre, off
+    /// the DC hole and inside the analysed edge (`MonitorRunner`, `SweepPlan`).
+    static func watchable(_ range: ClosedRange<UInt64>, centerHz: UInt64, sampleRate: UInt64) -> Bool {
+        let fs = Double(sampleRate)
+        let lo = Double(range.lowerBound) - Double(centerHz)
+        let hi = Double(range.upperBound) - Double(centerHz)
+        let near = SweepPlan.guardFraction * fs
+        let far = SweepPlan.edgeFraction * fs
+        return (lo >= near && hi <= far) || (hi <= -near && lo >= -far)
+    }
+
+    private func watchLease(_ id: CaptureID, deviceID: DeviceID, job: JobID, claim: ClaimID) async -> SessionCaptureLease? {
+        guard let engine = await store.captureEngine(id) else { return nil }
+        let device = await store.registry.device(id: deviceID)
+        let snap = await engine.snapshot
+        return SessionCaptureLease(captureID: id, engine: engine, store: store, sampleRateHz: snap.sampleRate,
+                                   gainElements: device?.descriptor.gainElements ?? [],
+                                   inFlight: device?.inFlightSamples ?? 0, job: job) { [store] in
+            await store.releaseClaim(claim, on: id)
+        }
+    }
+
     /// The sweep's lease on a capture it holds by `claim`. The capture returns to where the sweep
     /// found it, gains included, when the claim goes (CL-4); one the allocator made for the sweep
     /// is destroyed instead.
@@ -525,6 +633,9 @@ actor SessionCaptureLease: CaptureLease {
     }
 
     var centerHz: UInt64 { get async { await engine.snapshot.centerHz } }
+
+    /// The capture's tuning now, for a held watch to see whether it has been moved.
+    var engineSnapshot: CaptureSnapshot { get async { await engine.snapshot } }
 
     var pinnedGains: [GainState] { pinned }
 
