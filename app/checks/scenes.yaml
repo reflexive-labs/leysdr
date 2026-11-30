@@ -1093,6 +1093,36 @@ scenes:
       - {cmd: ley, args: [automations], expect_stdout: cancelled}
       - {cmd: snapshot, name: stopped}
 
+  # A carrier automation (docs/plans/automation.md, AU-4's addendum), made by a terminal with the
+  # hidden `ley automations create` from automations/gmrs-log.json: listen, record and a note on
+  # GMRS channels 1 to 18's half below scene_gmrs's centre, where only channel 1 keys. No wake,
+  # so it needs no conversation. Its line names the band `ley` filled in; once the fixture's
+  # channel 1 has keyed and dropped, the row has been on the carrier, fired, and counts the
+  # recording, whose count opens the Library on it. When the carrier comes up is the fixture's,
+  # not the scene's, so what the row said is read from the app's log (`logAutomations`) and no
+  # picture is kept: the counts differ from run to run. The ley step's path is from the
+  # checkout's root, where make runs leyshots. Stop ends it.
+  - name: automations-radio
+    covers: [AutomationsView.swift, AutomationRows.swift]
+    fixtures: [{name: scene_gmrs}]
+    clock: "19:42"
+    stage: {place: radio, settle: 3}
+    app:
+      - {cmd: state, expect: {automations: null}}
+      - {cmd: ley, args: [automations, create, app/checks/automations/gmrs-log.json], expect_stdout: "^auto_"}
+      - {cmd: wait, seconds: 1}
+      - {cmd: state, expect: {automations.0.name: GMRS log, automations.0.line: "A carrier in GMRS 462 MHz · listens, records and adds to gmrs-log.md", automations.0.symbol: dot.radiowaves.left.and.right, automations.0.ended: false}}
+      - {cmd: wait, seconds: 16, expect_log: ['automation: auto_\w+ GMRS log: [a-z ]+ on (channel 1|462\.56)', 'automation: auto_\w+ GMRS log: watching · fired (once|[0-9]+ times), (last )?19:4[2-9]', 'automation: auto_\w+ GMRS log: .*, [1-9][0-9]* recordings?']}
+      - {cmd: ley, args: [--json, automations], expect_stdout: ['"firings":\s*[1-9]', '"state":\s*"HOLDING"', 'noted in gmrs-log\.md', 'recording job_']}
+      - {cmd: ley, args: [notes, show, gmrs-log.md], expect_stdout: "ch1 GMRS 462 MHz"}
+      - {cmd: press, identifier: sidebar.automation.0.recordings}
+      - {cmd: state, expect: {place: library}, expect_log: "automation: auto_\\w+: opened its recording job_"}
+      - {cmd: stage, stage: {place: radio, settle: 1}}
+      - {cmd: press, identifier: sidebar.automation.0.stop}
+      - {cmd: wait, seconds: 1, expect_log: "automation: cancel auto_"}
+      - {cmd: state, expect: {automations.0.name: GMRS log, automations.0.ended: true, automations.0.status: stopped by the app, automations.0.radio: null, automations.0.carrier: null}}
+      - {cmd: ley, args: [automations], expect_stdout: cancelled}
+
   # A note on the assistant's step (docs/plans/automation.md, AU-1): a write_note that worked
   # carries a card with the note's name, Open and Show in Finder, enabled once ResolveLocalPath
   # has found the file on this Mac, and a read_note gets the same card. The panel never shows

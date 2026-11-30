@@ -1,0 +1,14 @@
+{
+  "name": "GMRS log",
+  "when": {
+    "carrier": {
+      "range": {"minHz": "462550000", "maxHz": "462625000"},
+      "minSnrDb": 10
+    }
+  },
+  "then": [
+    {"listen": {}},
+    {"record": {}},
+    {"note": {"name": "gmrs-log.md", "template": "{channel} {band}"}}
+  ]
+}
