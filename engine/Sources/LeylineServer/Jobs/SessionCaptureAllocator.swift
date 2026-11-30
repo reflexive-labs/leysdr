@@ -477,6 +477,11 @@ actor SessionCaptureAllocator: CaptureAllocator {
         case shared(SessionCaptureLease, centerHz: UInt64)
         /// A capture made for the watch, or one borrowed and free to retune: the watch tunes it.
         case placed(SessionCaptureLease)
+        /// A capture somebody is listening on, moved so that both their channels and the range fit
+        /// (`CapturePlanner.shareWatch`): the watch runs at `centerHz`, and `sharing` says so in
+        /// words ("sharing the radio with the app's channel on 462.625 MHz; moved the radio's
+        /// centre to 462.300 MHz to fit both").
+        case moved(SessionCaptureLease, centerHz: UInt64, sharing: String)
         case declined(code: String, reason: String)
     }
 
@@ -484,13 +489,16 @@ actor SessionCaptureAllocator: CaptureAllocator {
     /// exclusive: its claim is an IQ claim of JOB priority that covers the range, which a person's
     /// tune displaces as it would a decoder's, and which keeps other jobs from moving the capture
     /// without `take_over` (docs/design/claims.md). A capture that already holds the range in its
-    /// analysable window, either side of the DC hole, is shared as it is; otherwise the sweep's
-    /// walk finds an idle radio or a capture nobody is using. The lease's release takes the claim
-    /// off; a capture made for the watch then goes, and one it moved goes back (CL-4).
-    func allocateWatch(range: ClosedRange<UInt64>, deviceID wanted: DeviceID?, job: JobID) async -> WatchAllocation {
+    /// analysable window, either side of the DC hole, is shared as it is. Next, a capture with
+    /// somebody's channel on it is moved under the channel when both fit one capture
+    /// (`CapturePlanner.shareWatch`; `asked` is the watch's first placement, which a write in the
+    /// last minute does not stop). Otherwise the sweep's walk finds an idle radio or a capture
+    /// nobody is using; a decline then gives the share's reason when there was one, since it says
+    /// why the person's capture would not do. The lease's release takes the claim off; a capture
+    /// made for the watch then goes, and one it moved goes back (CL-4).
+    func allocateWatch(range: ClosedRange<UInt64>, deviceID wanted: DeviceID?, job: JobID, asked: Bool = false) async -> WatchAllocation {
         let state = await store.snapshot(scope: .daemon)
-        let width = range.upperBound - range.lowerBound
-        let need = SessionStore.ClaimNeed.covers(frequencyHz: range.lowerBound + width / 2, bandwidthHz: UInt32(clamping: width))
+        let need = Self.watchNeed(range)
         for cap in state.captures {
             if let wanted, cap.deviceID != wanted.string { continue }
             guard !cap.claims.contains(where: { $0.kind == .claimSweep }), cap.sampleRate > 0,
@@ -503,6 +511,27 @@ actor SessionCaptureAllocator: CaptureAllocator {
                 continue
             }
             return .shared(lease, centerHz: cap.centerHz)
+        }
+        var refused: (code: String, reason: String)?
+        for cap in state.captures where Self.hasSharers(cap, job: job) {
+            if let wanted, cap.deviceID != wanted.string { continue }
+            switch CapturePlanner.shareWatch(range: range, capture: cap, holder: job.string, state: state, asked: asked) {
+            case .asIs:
+                continue
+            case .cannot(let reason, let code, _):
+                if refused == nil { refused = (code, reason) }
+            case .move(let centre, let rate):
+                guard let id = CaptureID(string: cap.captureID), let deviceID = DeviceID(string: cap.deviceID),
+                      let claim = await store.addClaim(on: id, holder: .job(job), kind: .claimIq, priority: .priorityJob, need: need)
+                else { continue }
+                let moved = await moveToShare(id, deviceID: deviceID, job: job, claim: claim, from: cap, centerHz: centre, sampleRate: rate)
+                if case .declined(let code, let reason) = moved {
+                    await store.releaseClaim(claim, on: id)
+                    if refused == nil { refused = (code, reason) }
+                    continue
+                }
+                return moved
+            }
         }
         let walk = CapturePlanner.walk(.sweep(rangeHz: range, deviceID: wanted?.string, takeOver: false), state: state)
         var progress = Progress(walk)
@@ -548,10 +577,88 @@ actor SessionCaptureAllocator: CaptureAllocator {
                 continue
             }
         }
+        if let refused { return .declined(code: refused.code, reason: refused.reason) }
         guard case .declined(let code, let reason) = progress.declined(walk) else {
             return .declined(code: EngineError.Code.noDevice, reason: "no radio could be allocated")
         }
         return .declined(code: code, reason: reason)
+    }
+
+    /// A held watch that a person's tune displaced, offered the capture it holds again by moving it
+    /// under their channel (`CapturePlanner.shareWatch`, never `asked`: the minute's back-off
+    /// applies). nil when there is nobody to share with or the range is watchable as it is, which
+    /// the watch follows itself. A move hands back a new lease on the same claim, since the rate
+    /// may have changed; the old one is dropped without a release.
+    func shareAgain(_ lease: SessionCaptureLease, range: ClosedRange<UInt64>, job: JobID) async -> WatchAllocation? {
+        guard let claim = lease.claimID else { return nil }
+        let state = await store.snapshot(scope: .daemon)
+        guard let cap = state.captures.first(where: { $0.captureID == lease.captureID.string }),
+              Self.hasSharers(cap, job: job), let deviceID = DeviceID(string: cap.deviceID) else { return nil }
+        switch CapturePlanner.shareWatch(range: range, capture: cap, holder: job.string, state: state, asked: false) {
+        case .asIs:
+            return nil
+        case .cannot(let reason, let code, _):
+            return .declined(code: code, reason: reason)
+        case .move(let centre, let rate):
+            return await moveToShare(lease.captureID, deviceID: deviceID, job: job, claim: claim, from: cap, centerHz: centre, sampleRate: rate)
+        }
+    }
+
+    /// The claim a held watch makes: the range, inside the span.
+    static func watchNeed(_ range: ClosedRange<UInt64>) -> SessionStore.ClaimNeed {
+        let width = range.upperBound - range.lowerBound
+        return .covers(frequencyHz: range.lowerBound + width / 2, bandwidthHz: UInt32(clamping: width))
+    }
+
+    /// Whether a capture carries somebody's channel, the watch's own aside: who a move shares it with.
+    private static func hasSharers(_ cap: Leyline_V1_Capture, job: JobID) -> Bool {
+        cap.claims.contains { $0.kind == .claimChannel && $0.holder.clientID != job.string }
+    }
+
+    /// Moves a capture the watch holds by `claim` to the tuning `shareWatch` found, the rate first,
+    /// as the job's writes (so the channels on it are re-planned and their audio rates reconciled
+    /// as on any write), notes where it found the capture for the return (CL-4) and hands over a
+    /// lease. A write the radio refuses puts the capture back where it was, as far as the radio
+    /// lets it, and declines with why.
+    private func moveToShare(_ id: CaptureID, deviceID: DeviceID, job: JobID, claim: ClaimID, from cap: Leyline_V1_Capture,
+                             centerHz centre: UInt64, sampleRate rate: UInt64) async -> WatchAllocation
+    {
+        guard let engine = await store.captureEngine(id) else {
+            let e = EngineError.captureNotFound(id.string)
+            return .declined(code: e.code, reason: e.message)
+        }
+        let me = ClientContext.job(job)
+        let personMoves = await store.personMoves(id)
+        let was = await engine.snapshot
+        func write(_ fill: (inout Leyline_V1_ParamWrite) -> Void) async -> EngineError? {
+            var w = Leyline_V1_ParamWrite()
+            w.targetID = id.string
+            fill(&w)
+            return await store.applyWrite(w, by: me)
+        }
+        var failure: EngineError?
+        if rate != was.sampleRate { failure = await write { $0.captureSampleRate = rate } }
+        if failure == nil, centre != was.centerHz { failure = await write { $0.centerHz = centre } }
+        if let failure {
+            let now = await engine.snapshot
+            if now.sampleRate != was.sampleRate { _ = await write { $0.captureSampleRate = was.sampleRate } }
+            if now.centerHz != was.centerHz { _ = await write { $0.centerHz = was.centerHz } }
+            log.info("\(job.string): could not move \(id.string) to share it: \(failure.message)")
+            return .declined(code: failure.code,
+                             reason: "could not move the radio's centre to \(CapturePlanner.fmt(centre)) to fit both: \(failure.message)")
+        }
+        guard let lease = await watchLease(id, deviceID: deviceID, job: job, claim: claim) else {
+            let e = EngineError.captureNotFound(id.string)
+            return .declined(code: e.code, reason: e.message)
+        }
+        await store.noteReturnPoint(.init(claim: claim, mover: me, centerHz: was.centerHz, sampleRate: was.sampleRate,
+                                          personMoves: personMoves), on: id)
+        var moved = "moved the radio's centre to \(CapturePlanner.fmt(centre))"
+        if rate != was.sampleRate { moved += String(format: " and its rate to %.1f MSPS", Double(rate) / 1e6) }
+        let who = CapturePlanner.sharers(cap, holder: job.string)
+        log.info("\(job.string): \(moved) to share \(id.string) with \(who.isEmpty ? "nobody" : who)")
+        let sharing = who.isEmpty ? moved + " to fit the range" : "sharing the radio with \(who); \(moved) to fit both"
+        return .moved(lease, centerHz: centre, sharing: sharing)
     }
 
     /// Whether a monitor at `centerHz` can analyse `range`: all of it on one side of centre, off
@@ -571,7 +678,7 @@ actor SessionCaptureAllocator: CaptureAllocator {
         let snap = await engine.snapshot
         return SessionCaptureLease(captureID: id, engine: engine, store: store, sampleRateHz: snap.sampleRate,
                                    gainElements: device?.descriptor.gainElements ?? [],
-                                   inFlight: device?.inFlightSamples ?? 0, job: job) { [store] in
+                                   inFlight: device?.inFlightSamples ?? 0, job: job, claimID: claim) { [store] in
             await store.releaseClaim(claim, on: id)
         }
     }
@@ -602,6 +709,9 @@ actor SessionCaptureAllocator: CaptureAllocator {
 actor SessionCaptureLease: CaptureLease {
     nonisolated let captureID: CaptureID
     nonisolated let sampleRateHz: UInt64
+    /// The claim a held watch's lease holds the capture by, for a move that hands over a new lease
+    /// on it (`shareAgain`); nil for a sweep's.
+    nonisolated let claimID: ClaimID?
     nonisolated var spectrum: any SpectrumLadder { engine.spectrum }
 
     private let engine: DefaultCaptureEngine
@@ -620,9 +730,10 @@ actor SessionCaptureLease: CaptureLease {
 
     init(captureID: CaptureID, engine: DefaultCaptureEngine, store: SessionStore,
          sampleRateHz: UInt64, gainElements: [GainElement], inFlight: UInt64,
-         job: JobID, onRelease: @escaping @Sendable () async -> Void)
+         job: JobID, claimID: ClaimID? = nil, onRelease: @escaping @Sendable () async -> Void)
     {
         self.captureID = captureID
+        self.claimID = claimID
         self.engine = engine
         self.store = store
         self.sampleRateHz = sampleRateHz

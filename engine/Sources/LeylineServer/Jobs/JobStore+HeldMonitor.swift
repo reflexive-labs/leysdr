@@ -12,6 +12,11 @@
 // write in the last minute). When it may, it does, and the monitor goes on. A capture that is
 // destroyed under it, or a radio that cannot be had, is allocated again on the same schedule.
 //
+// A person listening inside the range does not make it wait when both fit one capture: the
+// allocator moves the capture under their channel (`CapturePlanner.shareWatch`), at once for the
+// first placement, which the person asked for by making the automation, and after the minute's
+// back-off for a later one (a person who tuned the radio somewhere both still fit).
+//
 // The job publishes its detections on the telemetry plane as any monitor does, and hands each
 // to the automation that holds it.
 
@@ -80,10 +85,16 @@ extension JobStore {
         let wanted = deviceID.isEmpty ? nil : DeviceID(string: deviceID)
         let band = "\(fmtMHz(range.lowerBound)) to \(fmtMHz(range.upperBound))"
         var heard = 0
+        // The first placement is the one the person asked for by making the automation.
+        var asked = true
         allocating: while !Task.isCancelled, jobIsLive(id) {
-            let lease: SessionCaptureLease
+            var lease: SessionCaptureLease
             var centre: UInt64
-            switch await allocator.allocateWatch(range: range, deviceID: wanted, job: id) {
+            // What the watch shares the radio with and what it moved for it, while that holds.
+            var sharing: String?
+            let placement = await allocator.allocateWatch(range: range, deviceID: wanted, job: id, asked: asked)
+            asked = false
+            switch placement {
             case .declined(_, let reason):
                 let detail = "waiting for a radio: \(reason); tries again every \(Self.seconds(retryAfter))"
                 await setLiveState(id, .degraded, detail)
@@ -93,11 +104,22 @@ extension JobStore {
             case .shared(let l, let c):
                 lease = l
                 centre = c
+            case .moved(let l, let c, let words):
+                lease = l
+                centre = c
+                sharing = words
             case .placed(let l):
                 lease = l
-                // Off the DC hole, as `ley monitor` places a band: 10% of the span below its bottom.
-                let wantCentre = Double(range.lowerBound) - 0.10 * Double(l.sampleRateHz)
-                centre = wantCentre > 0 ? UInt64(wantCentre.rounded()) : 0
+                let here = await l.centerHz
+                if SessionCaptureAllocator.watchable(range, centerHz: here, sampleRate: l.sampleRateHz) {
+                    // Already off the DC hole where the radio is (a file radio, which cannot move,
+                    // plays where it was recorded): nothing to tune.
+                    centre = here
+                } else {
+                    // Off the DC hole, as `ley monitor` places a band: 10% of the span below its bottom.
+                    let wantCentre = Double(range.lowerBound) - 0.10 * Double(l.sampleRateHz)
+                    centre = wantCentre > 0 ? UInt64(wantCentre.rounded()) : 0
+                }
                 guard centre > 0, SessionCaptureAllocator.watchable(range, centerHz: centre, sampleRate: l.sampleRateHz) else {
                     await lease.release()
                     let why = Self.tooWide(range, sampleRate: l.sampleRateHz)
@@ -126,7 +148,7 @@ extension JobStore {
             // Watch until the capture moves away, goes, or the automation lets go.
             held: while !Task.isCancelled {
                 let model = await store.deviceDescriptor(for: lease.captureID)?.model ?? "the radio"
-                let detail = "watching \(band) on \(model)"
+                let detail = "watching \(band) on \(model)" + (sharing.map { ", " + $0 } ?? "")
                 await setLiveState(id, .running, detail)
                 await listener(.holding(captureID: lease.captureID, detail: detail))
                 let rate = await lease.engineSnapshot.sampleRate
@@ -149,9 +171,17 @@ extension JobStore {
                     // the watch follows it.
                     if SessionCaptureAllocator.watchable(range, centerHz: snap.centerHz, sampleRate: snap.sampleRate) {
                         centre = snap.centerHz
+                        sharing = nil
                         continue held
                     }
-                    guard await waitToReturn(id, lease: lease, centerHz: centre, retryAfter: retryAfter, listener: listener) else {
+                    switch await waitToReturn(id, lease: lease, range: range, centerHz: centre, retryAfter: retryAfter, listener: listener) {
+                    case .back:
+                        sharing = nil
+                    case .shared(let l, let c, let words):
+                        lease = l
+                        centre = c
+                        sharing = words
+                    case .stop:
                         break held
                     }
                 }
@@ -199,11 +229,22 @@ extension JobStore {
         return .cancelled
     }
 
+    private enum Resumed {
+        /// On `centerHz` again.
+        case back
+        /// Moved under the person's channel to share it (`SessionCaptureAllocator.shareAgain`),
+        /// with a new lease on the same claim.
+        case shared(SessionCaptureLease, centerHz: UInt64, sharing: String)
+        /// Cancelled, or the capture went (the caller allocates again).
+        case stop
+    }
+
     /// Displaced: says who moved the radio, keeps the claim, and every `retryAfter` retunes the
-    /// capture back once the planner lets a job do so, or finds it back already. False when the
-    /// job was cancelled or the capture went (the caller allocates again).
-    private func waitToReturn(_ id: JobID, lease: SessionCaptureLease, centerHz: UInt64, retryAfter: Duration,
-                              listener: @escaping HeldMonitorListener) async -> Bool
+    /// capture back once the planner lets a job do so, or finds it back already; failing that,
+    /// moves it where both the person's channels and the range fit, once nobody has tuned it for a
+    /// minute (`shareAgain`).
+    private func waitToReturn(_ id: JobID, lease: SessionCaptureLease, range: ClosedRange<UInt64>, centerHz: UInt64,
+                              retryAfter: Duration, listener: @escaping HeldMonitorListener) async -> Resumed
     {
         // The move is named once it is published; a moment later at most.
         var who = await store.whoMoved(lease.captureID)
@@ -216,10 +257,10 @@ extension JobStore {
         await listener(.waiting(detail: paused))
         while !Task.isCancelled, jobIsLive(id) {
             try? await Task.sleep(for: retryAfter)
-            guard !Task.isCancelled else { return false }
-            guard await store.captureEngine(lease.captureID) != nil else { return false }
+            guard !Task.isCancelled else { return .stop }
+            guard await store.captureEngine(lease.captureID) != nil else { return .stop }
             let snap = await lease.engineSnapshot
-            if snap.centerHz == centerHz { return true }
+            if snap.centerHz == centerHz { return .back }
             let state = await store.snapshot(scope: .daemon)
             let plan = CapturePlanner.plan(.retune(captureID: lease.captureID.string, centerHz: centerHz, sampleRateHz: 0,
                                                    by: ClientContext.job(id).proto, priority: .priorityJob, takeOver: false),
@@ -229,11 +270,20 @@ extension JobStore {
                 do {
                     try await lease.retune(centerHz: centerHz)
                     log.info("\(id.string): the radio is free again; back on \(fmtMHz(centerHz))")
-                    return true
+                    return .back
                 } catch {
                     log.info("\(id.string): could not tune back to \(fmtMHz(centerHz)): \(error)")
                 }
-            case .decline(_, let reason, _):
+            case .decline(_, var reason, _):
+                switch await allocator.shareAgain(lease, range: range, job: id) {
+                case .moved(let l, let c, let words)?:
+                    return .shared(l, centerHz: c, sharing: words)
+                case .declined(_, let why)?:
+                    // Why sharing where the person is now will not do says more than why going back will not.
+                    reason = why
+                default:
+                    break
+                }
                 let detail = "paused: \(who ?? "the radio was moved"); goes back to \(fmtMHz(centerHz)) once nobody is using the radio (now: \(reason))"
                 await setLiveState(id, .degraded, detail)
                 await listener(.waiting(detail: detail))
@@ -241,7 +291,7 @@ extension JobStore {
                 break
             }
         }
-        return false
+        return .stop
     }
 
     static func tooWide(_ range: ClosedRange<UInt64>, sampleRate: UInt64) -> String {
