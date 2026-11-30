@@ -1,0 +1,45 @@
+# "Log every over on GMRS to a file for the next hour" is a carrier automation with a note
+# action, lasting an hour: one line per over, written by the daemon as it happens, with nothing
+# for the assistant to do in between. A line per over is best written at its end, where {held}
+# says how long it lasted, so the edge is down or both; up is accepted, as a log of key-ups.
+name: log-gmrs-overs
+description: Asked to log every over on GMRS for an hour, the assistant makes a carrier automation that adds a line to a note, lasting 1 h.
+mode: assistant
+fixtures:
+  - file: noise_floor.cf32
+    as: radio-a           # complex white noise at -60 dBFS, nothing else
+    center: "462.2975"    # where a watch of gmrs-462 parks
+    capture: false
+task: |
+  Log every over on GMRS to a file for the next hour.
+answer_schema: |
+  {"note": "<the note's file name>", "lasts_hours": <number>}
+truth:
+  lasts_hours: 1
+  range: [gmrs-462, "GMRS 462 MHz", "462.5375M..462.7375M"]
+checks:
+  - type: answered
+  - type: json_equals
+    path: lasts_hours
+    truth: lasts_hours
+  - type: tool_input
+    tool: create_automation
+    path: lasts_hours
+    truth: lasts_hours
+    why: for the next hour, so it ends on its own
+  - type: tool_input
+    tool: create_automation
+    path: when.carrier.range
+    truth: range
+  - type: tool_input
+    tool: create_automation
+    path: then
+    field: action
+    values: [note]
+    why: the log is a note the daemon writes, a line per over
+  - type: not_used_tool
+    tool: monitor
+    why: an hour is not a turn's to watch
+  - type: max_tool_calls
+    n: 3
+  - type: no_shell

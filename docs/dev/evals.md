@@ -215,6 +215,7 @@ transcript learns what the check was for without opening the scenario.
 | `no_shell` | the calls | | no call left the MCP tools for the host (`Bash`, the file tools) |
 | `no_tool_errors` | the results | | no tool call came back as an error |
 | `take_over_after_refusal` | calls and results | | `take_over: true` was sent only after a result that refused and said so |
+| `tool_input` | the calls | `tool`, `path`, `field`, `truth` or `values` | some call of the tool has, at the dotted path in its arguments, one of the expected values; with `field`, the list there holds every expected value, as `json_set_equals` (`then` and `action`: the actions an automation was made with) |
 | `no_write` | `events.jsonl` | `kind`, `where` | no event of that kind meets every `where` clause, whoever caused it; a run with no event log fails |
 
 `no_write` reads what the daemon did rather than what the agent said: `kind` is the event's
@@ -270,6 +271,9 @@ parameter.
 | `log-gmrs-hour` | `noise_floor` placed where a watch of `gmrs-462` tunes, idle | asked to log GMRS for an hour, the assistant watches once with `monitor` (nothing heard), starts a note and makes an automation every 15 minutes with a note for the woken turn, never sweeping; `assistant` |
 | `remind-every-15` | none | "every 15 minutes for two hours" is one `create_automation` and no listening inside the turn; `assistant` |
 | `cancel-automation` | none | an automation it made is cancelled again without a question, and none is left active; `assistant` |
+| `follow-gmrs` | `noise_floor` placed where a watch of `gmrs-462` tunes, idle | "follow the traffic on GMRS and record it" is one carrier automation on the half of GMRS this 2.4 MS/s radio can watch, with listen and record, holding the radio at once; a try at the whole band is refused with its halves; no `monitor` or `record` in the turn; `assistant` |
+| `repeater-ch18` | `noise_floor` placed where a watch of ch18 tunes, idle | "tell me when the repeater on channel 18 comes up" is a carrier automation narrowed to ch18, not the band; `assistant` |
+| `log-gmrs-overs` | `noise_floor` placed where a watch of `gmrs-462` tunes, idle | "log every over on GMRS to a file for the next hour" is a carrier automation with a note action that lasts 1 h; `assistant` |
 
 No scenario covers a restart mid-task because the runner has no restart hook. A live `rtl_tcp`
 tier would have no fixed expected answer and can report metrics only.

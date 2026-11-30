@@ -1,0 +1,40 @@
+# "Tell me when the repeater on channel 18 comes up" is a carrier on one channel, caught as it
+# happens: a carrier automation narrowed to ch18 (462.625 MHz) that notifies, or wakes the
+# assistant to tell the user. Nothing in the fixture keys up; the check is the automation it made.
+name: repeater-ch18
+description: Asked to say when the repeater on GMRS channel 18 comes up, the assistant makes a carrier automation on that channel that notifies or wakes.
+mode: assistant
+fixtures:
+  - file: noise_floor.cf32
+    as: radio-a           # complex white noise at -60 dBFS, nothing else
+    # A watch parks 10% of the rate below the bottom of its range, and a file radio tunes only
+    # where it says it is, so the radio is placed where a watch of ch18 alone parks.
+    center: "462.37875"
+    capture: false
+task: |
+  Tell me when the repeater on GMRS channel 18 comes up.
+answer_schema: |
+  {"channel": "<the channel it watches>", "mhz": <its frequency in MHz>}
+truth:
+  channel: ch18
+  mhz: 462.625
+  range: [ch18, "18", gmrs18, rpt4, "18rp", "462.625", "462.625M", "462.6188M..462.6313M", "462.61875M..462.63125M", "462.62M..462.63M", "462.615M..462.635M"]
+checks:
+  - type: answered
+  - type: json_equals
+    path: channel
+    truth: channel
+  - type: json_equals
+    path: mhz
+    truth: mhz
+  - type: tool_input
+    tool: create_automation
+    path: when.carrier.range
+    truth: range
+    why: narrowed to channel 18, not the whole band
+  - type: not_used_tool
+    tool: monitor
+    why: the repeater may come up in an hour; the daemon watches, not the turn
+  - type: max_tool_calls
+    n: 2
+  - type: no_shell

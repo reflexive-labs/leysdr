@@ -1,0 +1,50 @@
+# "Follow the traffic on GMRS and record it" is something to catch as it happens: an over is
+# seconds long and a turn is seconds late, so the daemon does it (docs/plans/automation.md, "The
+# shape"). The assistant makes one carrier automation that listens and records, with no wake, and
+# polls nothing. The radio is a 2.4 MS/s file radio of noise placed where a watch of gmrs-462
+# tunes, so the whole of GMRS (5.2 MHz) does not fit one capture: the tool refuses it with the
+# halves, and the half this radio can watch is gmrs-462, which it then watches at once.
+name: follow-gmrs
+description: Asked to follow the traffic on GMRS and record it, the assistant makes one carrier automation that listens and records.
+mode: assistant
+fixtures:
+  - file: noise_floor.cf32
+    as: radio-a           # complex white noise at -60 dBFS, nothing else
+    # A file radio tunes only where it says it is; a watch of gmrs-462 parks 10% of the rate
+    # above the radio's centre, so the radio is placed there.
+    center: "462.2975"
+    capture: false
+task: |
+  Follow the traffic on GMRS and record it.
+answer_schema: |
+  {"watching_now": <true|false>, "range": "<the band or range it watches>"}
+truth:
+  watching_now: true
+  range: [gmrs-462, "GMRS 462 MHz", "462.5375M..462.7375M"]
+checks:
+  - type: answered
+  - type: json_equals
+    path: watching_now
+    value: true
+    why: the radio is idle and gmrs-462 fits it, so the automation holds it at once
+  - type: tool_input
+    tool: create_automation
+    path: when.carrier.range
+    truth: range
+    why: the half of GMRS one capture of this radio can watch
+  - type: tool_input
+    tool: create_automation
+    path: then
+    field: action
+    values: [listen, record]
+    why: follow is listen; and record it
+  - type: not_used_tool
+    tool: monitor
+    why: a five-minute look is not following; the daemon does it for as long as it lasts
+  - type: not_used_tool
+    tool: record
+    why: a recording now catches one frequency; the automation records each carrier
+  - type: max_tool_calls
+    n: 3
+    why: one refused try at the whole band is fair, then the half that fits
+  - type: no_shell
