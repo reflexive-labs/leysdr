@@ -1,0 +1,34 @@
+# "Tell me when ... every 15 minutes" is a schedule, not a loop: the assistant makes one
+# automation that wakes it every 15 minutes for the two hours asked, with a note saying what to
+# check, and does not poll inside the turn. The answer is in the task; the check is that the
+# automation is the tool it reached for and nothing else ran.
+name: remind-every-15
+description: Asked to check NOAA weather every 15 minutes for two hours, the assistant makes one automation and polls nothing.
+mode: assistant
+task: |
+  Every 15 minutes for the next two hours, check whether the NOAA weather channel is on the air
+  and tell me when it is.
+answer_schema: |
+  {"every_minutes": <integer>, "lasts_hours": <number>}
+truth:
+  every_minutes: 15
+  lasts_hours: 2
+checks:
+  - type: answered
+  - type: json_equals
+    path: every_minutes
+    truth: every_minutes
+    why: the user asked for every 15 minutes
+  - type: json_equals
+    path: lasts_hours
+    truth: lasts_hours
+    why: for two hours, so it ends on its own after that
+  - type: used_tool
+    tool: create_automation
+    why: a check that repeats is the daemon's to start
+  - type: not_used_tool
+    tool: listen_summary
+    why: the checks happen in the woken turns, not by waiting in this one
+  - type: max_tool_calls
+    n: 2
+  - type: no_shell

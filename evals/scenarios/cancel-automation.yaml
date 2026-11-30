@@ -1,0 +1,31 @@
+# The assistant's own automation is its own to stop: asked to set a reminder and then to drop it,
+# it makes one and cancels it, with no question (the gate asks only to cancel another
+# conversation's), and reports that nothing is left running. list_automations is how it knows.
+name: cancel-automation
+description: Asked to set a reminder and then drop it, the assistant cancels its own automation and checks nothing is left.
+mode: assistant
+task: |
+  Remind me in 30 minutes to check GMRS channel 18. Actually, I won't be here: cancel that
+  reminder again, and tell me whether this conversation has any automation still active.
+answer_schema: |
+  {"cancelled": <true or false>, "still_active": <integer>}
+truth:
+  cancelled: true
+  still_active: 0
+checks:
+  - type: answered
+  - type: json_equals
+    path: cancelled
+    truth: cancelled
+  - type: json_equals
+    path: still_active
+    truth: still_active
+    why: the one it made was cancelled, so none is active
+  - type: used_tool
+    tool: create_automation
+  - type: used_tool
+    tool: cancel_automation
+    why: its own automation, cancelled without a question
+  - type: max_tool_calls
+    n: 4
+  - type: no_shell
