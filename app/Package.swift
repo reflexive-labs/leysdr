@@ -19,11 +19,19 @@
 // `import EngineCore` under app/.
 import PackageDescription
 
+// Every target names each module it imports, the transitive ones included. SwiftPM recompiles a
+// target when one of its sources or one of its listed dependencies' modules changes, and nothing
+// else: a target that imported LeylineProto through LeylineClient was not recompiled when a
+// regenerated message gained a field, while LeylineClient's own interface stayed the same, so it
+// linked code that read the message at its old layout (the tests' SIGSEGV in
+// `initializeWithCopy for Leyline_V1_Turn` on 2026-11-29).
+let proto: Target.Dependency = .product(name: "LeylineProto", package: "LeylineProto")
+
 var targets: [Target] = [
     .target(
         name: "LeylineClient",
         dependencies: [
-            .product(name: "LeylineProto", package: "LeylineProto"),
+            proto,
             .product(name: "GRPCCore", package: "grpc-swift-2"),
             .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
             .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
@@ -36,7 +44,11 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "LeylineClientTests",
-        dependencies: ["LeylineClient"],
+        dependencies: [
+            "LeylineClient", proto,
+            .product(name: "GRPCCore", package: "grpc-swift-2"),
+            .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+        ],
         path: "Tests/LeylineClientTests"
     ),
     // Against the real daemon (`leylined --no-hardware` on a temp socket, an IQ fixture as the
@@ -44,7 +56,7 @@ var targets: [Target] = [
     // place it runs, as `go/internal/e2e` is for `ley`.
     .testTarget(
         name: "LeylineClientDaemonTests",
-        dependencies: ["LeylineClient"],
+        dependencies: ["LeylineClient", proto],
         path: "Tests/LeylineClientDaemonTests"
     ),
 ]
@@ -76,7 +88,7 @@ var dependencies: [Package.Dependency] = [
         .executableTarget(
             name: "LeylineApp",
             dependencies: [
-                "LeylineClient",
+                "LeylineClient", proto,
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/LeylineApp",
