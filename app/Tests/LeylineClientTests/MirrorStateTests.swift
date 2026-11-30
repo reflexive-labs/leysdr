@@ -192,6 +192,41 @@ final class MirrorStateTests: XCTestCase {
         XCTAssertEqual(s.conversations.map(\.state), [.conversationEnded])
     }
 
+    func testAutomationsReplaceByIdAndEndedOnesStay() {
+        var a = Leyline_V1_Automation()
+        a.automationID = "auto_1"
+        a.name = "hourly"
+        a.state = .automationActive
+        var snap = Leyline_V1_GetStateResponse()
+        snap.eventSeq = 5
+        snap.automations = [a]
+        var s = MirrorState(snapshot: snap)
+        XCTAssertEqual(s.automations.map(\.name), ["hourly"])
+
+        // Every event carries the whole automation: a firing replaces it.
+        a.firings = 1
+        XCTAssertTrue(s.apply(event(6, .automation(a))))
+        XCTAssertEqual(s.automations.map(\.firings), [1])
+
+        var b = Leyline_V1_Automation()
+        b.automationID = "auto_2"
+        b.state = .automationActive
+        XCTAssertTrue(s.apply(event(7, .automation(b))))
+        XCTAssertEqual(s.automations.map(\.automationID), ["auto_1", "auto_2"])
+
+        a.state = .automationCancelled
+        XCTAssertTrue(s.apply(event(8, .automation(a))))
+        XCTAssertEqual(s.automations.map(\.state), [.automationCancelled, .automationActive])
+
+        // No state is a tombstone; a stale event changes nothing.
+        b.state = .unspecified
+        XCTAssertTrue(s.apply(event(9, .automation(b))))
+        XCTAssertEqual(s.automations.map(\.automationID), ["auto_1"])
+        a.state = .automationActive
+        XCTAssertFalse(s.apply(event(9, .automation(a))))
+        XCTAssertEqual(s.automations.map(\.state), [.automationCancelled])
+    }
+
     func testAnchorUpdatesItsCapture() {
         var s = MirrorState()
         s.apply(event(1, .capture(capture("cap_a"))))

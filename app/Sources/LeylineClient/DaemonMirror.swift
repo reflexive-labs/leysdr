@@ -45,6 +45,11 @@ public struct MirrorState: Sendable, Equatable {
     /// The assistant's conversations, each whole. An ended or failed one stays listed with its
     /// state, as a finished job does.
     public var conversations: [Leyline_V1_Conversation] = []
+    /// The daemon's automations, each whole: the active ones and those that ended in the last 7
+    /// days, as `ListAutomations` returns them. An ended one stays listed with its state and why,
+    /// as a finished job does; one with no state (which the daemon does not send today) is a
+    /// tombstone, as a capture's is.
+    public var automations: [Leyline_V1_Automation] = []
     /// The newest attributed event that moved a setting on each capture and channel, with the
     /// object before it, by id (`AttributedChange`, from `Event.caused_by`): what `ChangeNote`
     /// words for the inspector. A tombstone removes the entry; a snapshot names nobody, so it
@@ -82,6 +87,7 @@ public struct MirrorState: Sendable, Equatable {
         ai = snapshot.ai
         usage = snapshot.usage
         conversations = snapshot.conversations
+        automations = snapshot.automations
         seq = snapshot.eventSeq
     }
 
@@ -148,8 +154,13 @@ public struct MirrorState: Sendable, Equatable {
             }
         case .conversation(let c):
             replace(&conversations, c, by: \.conversationID)
-        // Automations are not mirrored yet (docs/plans/automation.md, AU-4).
-        case .writeRejected, .automation, .none:
+        case .automation(let a):
+            if a.state == .unspecified {
+                automations.removeAll { $0.automationID == a.automationID }
+            } else {
+                replace(&automations, a, by: \.automationID)
+            }
+        case .writeRejected, .none:
             break
         }
         return true
