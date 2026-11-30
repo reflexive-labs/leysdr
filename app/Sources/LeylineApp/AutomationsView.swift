@@ -74,9 +74,11 @@ struct AutomationRowView: View {
                             .foregroundStyle(Theme.accentRec)
                             .accessibilityHidden(true)
                     }
+                    // Two lines, as the line above: "listening and recording on channel 1" cut
+                    // to one lost the channel, the part that says where.
                     Text(row.statusWords ?? row.fired).font(Theme.Font.footnote)
                         .foregroundStyle(statusInk(caution: caution))
-                        .lineLimit(1)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     if row.recordingsWords != nil {
                         Spacer(minLength: 4)
                         recordings
