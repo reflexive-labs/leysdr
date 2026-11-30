@@ -59,8 +59,9 @@ engine/                       SwiftPM package (macOS 26+, Swift 6 toolchain, Swi
 │   │                         restart repair), PlaybackEngine + WAVReader (playing a recording back
 │   │                         through the daemon's own audio device)
 │   ├── Services/             Control, Telemetry, Bulk, Jobs (scan, monitor, decode and record
-│   │                         implemented; watch UNIMPLEMENTED), Decoders, Resources, Credentials,
-│   │                         Usage, Assistant
+│   │                         implemented; watch UNIMPLEMENTED), Decoders, Resources, Notes,
+│   │                         Credentials, Usage, Assistant
+│   ├── Notes/                NoteStore (`<data>/notes`, append only)
 │   ├── AI/                   SecretStore (keychain or key file), CredentialStore (ai.json),
 │   │                         WorkerProcess (`ley worker check`), Ledger (usage.jsonl), UsageRecorder,
 │   │                         ConversationStore (the assistant's conversations), AssistantWorker

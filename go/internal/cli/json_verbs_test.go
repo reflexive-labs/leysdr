@@ -108,6 +108,11 @@ var jsonVerbs = []jsonVerbCase{
 	{path: "recordings show", args: []string{"recordings", "show"}, prep: prepRecording},
 	{path: "recordings path", args: []string{"recordings", "path"}, prep: prepRecording},
 	{path: "recordings delete", args: []string{"recordings", "delete", "--yes"}, prep: prepRecording},
+	{path: "notes", args: []string{"notes"}, prep: prepNote},
+	{path: "notes show", args: []string{"notes", "show", "log.md"}, prep: prepNote},
+	{path: "notes path", args: []string{"notes", "path", "log.md"}, prep: prepNote},
+	{path: "notes append", args: []string{"notes", "append", "log.md", "a line"}},
+	{path: "notes delete", args: []string{"notes", "delete", "--yes", "log.md"}, prep: prepNote},
 	{path: "records", args: []string{"records"}, prep: prepKeptDecode},
 	{path: "transcribe", args: []string{"transcribe", "--yes"}, prep: prepGatedRecording},
 	{path: "track", args: []string{"track", "aprs", "--count", "1"}},
@@ -154,6 +159,15 @@ func seededBookmarks(t *testing.T) map[string]string {
 func prepKey(t *testing.T, _ string, c *leyline.Client) []string {
 	t.Helper()
 	if _, err := c.Credentials.SetCredential(t.Context(), &leylinev1.SetCredentialRequest{Provider: "anthropic", Secret: "sk-ant-test-1234"}); err != nil {
+		t.Fatal(err)
+	}
+	return nil
+}
+
+// prepNote starts the note log.md.
+func prepNote(t *testing.T, _ string, c *leyline.Client) []string {
+	t.Helper()
+	if _, err := c.Notes.AppendNote(t.Context(), &leylinev1.AppendNoteRequest{Name: "log.md", Text: "one"}); err != nil {
 		t.Fatal(err)
 	}
 	return nil

@@ -1,0 +1,23 @@
+append adds the text to the end of the note, and a newline after it when it
+has none, creating the note when it does not exist yet. With no text after
+the name it reads the text from stdin. Nothing is replaced: a note only
+grows, up to 1 MiB.
+
+It prints the note's ley://notes/ URI. --json prints the Note as it stands
+after the append.
+
+Usage:
+  ley notes append <name> [text...] [flags]
+
+Examples:
+  ley notes append gmrs-log.md "14:02 a carrier on 462.5625"
+  date | ley notes append night.txt
+
+Flags:
+  -h, --help   help for append
+
+Global Flags:
+      --ascii           draw with ASCII only (no box, bar or tree glyphs)
+      --color string    colour output: auto, always or never (default "auto")
+      --json            machine output: proto3 JSON (NDJSON for streams)
+      --socket string   daemon socket path (default: user daemon UDS, $LEYLINE_SOCKET)

@@ -1,0 +1,22 @@
+path prints the note's file and nothing else, so it composes:
+
+  open "$(ley notes path gmrs-log.md)"      open it in its app
+  open -R "$(ley notes path gmrs-log.md)"   reveal it in Finder
+
+With --json it is a LocalPath object ({"path": "..."}).
+
+Usage:
+  ley notes path <name> [flags]
+
+Examples:
+  ley notes path gmrs-log.md
+  open -R "$(ley notes path gmrs-log.md)"
+
+Flags:
+  -h, --help   help for path
+
+Global Flags:
+      --ascii           draw with ASCII only (no box, bar or tree glyphs)
+      --color string    colour output: auto, always or never (default "auto")
+      --json            machine output: proto3 JSON (NDJSON for streams)
+      --socket string   daemon socket path (default: user daemon UDS, $LEYLINE_SOCKET)

@@ -86,6 +86,7 @@ type Client struct {
 	Credentials leylinev1.CredentialsClient
 	Usage       leylinev1.UsageClient
 	Assistant   leylinev1.AssistantClient
+	Notes       leylinev1.NotesClient
 
 	conn     *grpc.ClientConn
 	path     string
@@ -143,6 +144,7 @@ func Dial(_ context.Context, socketPath string, opts ...Option) (*Client, error)
 	c.Credentials = leylinev1.NewCredentialsClient(conn)
 	c.Usage = leylinev1.NewUsageClient(conn)
 	c.Assistant = leylinev1.NewAssistantClient(conn)
+	c.Notes = leylinev1.NewNotesClient(conn)
 	return c, nil
 }
 
