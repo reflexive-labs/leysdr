@@ -1,35 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The Radio sidebar's automations (docs/plans/automation.md, AU-4), under the running decoders'
-// rows: a head, then a row per automation the daemon keeps, whoever made it. A row is its name,
-// what it waits for and what it does in one line, and how often it has fired and when it fires
-// next, with a stop that cancels it in the daemon. A row whose conversation waits on a question
-// says so in `caution`, and a click opens the assistant's panel on that conversation. One that
-// ended in the last few minutes stays, dim, with why, then drops out; a periodic redraw moves the
-// times on and lets it go. The words are `AutomationRow`'s; nothing shows while there are none.
+// The automations the daemon keeps (docs/plans/automation.md, AU-4), whoever made them: a head,
+// then a row per automation. They dock in the assistant's column, under its header, as the
+// assistant is what makes them and its column stays beside every place; while the column is
+// hidden the toolbar's toggle carries a dot and says how many run. With no AI feature there is no
+// column, so the rows of an automation a terminal made sit in the Radio sidebar, under the
+// running decoders' rows. A row is its name, what it waits for and what it does in one line, and
+// how often it has fired and when it fires next, with a stop that cancels it in the daemon. A row
+// whose conversation waits on a question says so in `caution`, and a click opens the assistant's
+// panel on that conversation. One that ended in the last few minutes stays, dim, with why, then
+// drops out; a periodic redraw moves the times on and lets it go. The words are `AutomationRow`'s;
+// nothing shows while there are none.
 
 import LeylineClient
 import SwiftUI
 
 struct AutomationRowsView: View {
+    /// Where the rows are drawn: each draws them only while the other does not.
+    enum Dock {
+        /// The Radio sidebar, while no AI feature can run: `sidebar.automation.<n>`.
+        case sidebar
+        /// The assistant's column: `assistant.automation.<n>`.
+        case assistant
+    }
+
     @Environment(AppSession.self) private var session
+    let dock: Dock
 
     var body: some View {
-        // Every 15 s: the next and last times are to the minute, and an ended row's few minutes
-        // run out with no event to redraw it.
-        TimelineView(.periodic(from: .now, by: 15)) { context in
-            let rows = session.automationRows(now: context.date)
-            if !rows.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    SectionHeader(text: "Automations")
-                        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                        AutomationRowView(row: row, identifier: "sidebar.automation.\(i)")
-                    }
-                }
-                .padding(.bottom, 6)
-                .identifiedGroup("sidebar.automations")
+        if (dock == .assistant) == session.hasAnyAI {
+            // Every 15 s: the next and last times are to the minute, and an ended row's few
+            // minutes run out with no event to redraw it.
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                let rows = session.automationRows(now: context.date)
+                if !rows.isEmpty { list(rows) }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func list(_ rows: [AutomationRow]) -> some View {
+        let prefix = dock == .assistant ? "assistant" : "sidebar"
+        let inset = dock == .assistant ? Theme.Layout.assistantInset : 14
+        let stack = VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                AutomationRowView(
+                    row: row, identifier: "\(prefix).automation.\(i)", inset: inset)
+            }
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(text: "Automations")
+                .padding(.horizontal, inset).padding(.top, 10).padding(.bottom, 4)
+            // The column's rows leave the transcript its room: past a few they scroll.
+            if dock == .assistant, rows.count > Theme.Layout.assistantAutomationRows {
+                ScrollView { stack }
+                    .frame(height: Theme.Layout.assistantAutomationsHeight)
+            } else {
+                stack
+            }
+        }
+        .padding(.bottom, 6)
+        .identifiedGroup("\(prefix).automations")
+        if dock == .assistant {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
         }
     }
 }
@@ -40,6 +73,8 @@ struct AutomationRowView: View {
     @Environment(AppSession.self) private var session
     let row: AutomationRow
     let identifier: String
+    /// The row's horizontal padding: its column's.
+    var inset: CGFloat = 14
 
     var body: some View {
         let asks = row.status == .asks
@@ -86,7 +121,7 @@ struct AutomationRowView: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 4)
+        .padding(.horizontal, inset).padding(.vertical, 4)
         .help(asks ? "\(row.detail) Click to answer it in the assistant." : row.detail)
         if asks {
             content

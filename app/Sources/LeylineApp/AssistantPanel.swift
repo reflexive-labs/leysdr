@@ -21,6 +21,7 @@ struct AssistantToggle: View {
 
     var body: some View {
         if session.hasAnyAI {
+            let running = session.assistantShown ? 0 : session.runningAutomations
             Button {
                 session.toggleAssistant()
             } label: {
@@ -30,13 +31,29 @@ struct AssistantToggle: View {
                     .padding(.horizontal, 8).padding(.vertical, 6)
                     .background(Theme.border, in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(RoundedRectangle(cornerRadius: 6))
+                    // Hidden, the column's automations are too: a dot says some run.
+                    .overlay(alignment: .topTrailing) {
+                        if running > 0 {
+                            Circle().fill(Theme.good).frame(width: 5, height: 5).padding(3)
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
             .buttonStyle(.plain)
-            .help(session.assistantShown ? "Hide Assistant (⇧⌘A)" : "Show Assistant (⇧⌘A)")
+            .help(help(running: running))
             // The symbol's own name would be read otherwise.
             .accessibilityLabel("Assistant")
             .accessibilityIdentifier("toolbar.assistant")
         }
+    }
+}
+
+extension AssistantToggle {
+    /// `Show Assistant (⇧⌘A) · 2 automations running` while the hidden column holds some.
+    fileprivate func help(running: Int) -> String {
+        guard !session.assistantShown else { return "Hide Assistant (⇧⌘A)" }
+        guard running > 0 else { return "Show Assistant (⇧⌘A)" }
+        return "Show Assistant (⇧⌘A) · \(running) automation\(running == 1 ? "" : "s") running"
     }
 }
 
@@ -53,7 +70,8 @@ struct AssistantColumn: View {
     }
 }
 
-/// The header, the transcript, the question, the notice and the field, top to bottom.
+/// The header, the automations, the transcript, the question, the notice and the field, top to
+/// bottom.
 struct AssistantPanel: View {
     @Environment(AppSession.self) private var session
 
@@ -62,6 +80,9 @@ struct AssistantPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             AssistantHeader(view: view)
             Rectangle().fill(Theme.hairline).frame(height: 1)
+            // The automations dock here (AU-4): what the assistant left running, over what it
+            // said.
+            AutomationRowsView(dock: .assistant)
             if let view, !view.turns.isEmpty {
                 AssistantTranscript(view: view)
             } else {

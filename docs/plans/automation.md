@@ -210,6 +210,11 @@ delivery.
 Verify: an app-check scene with a schedule automation and a carrier one, firing, a waiting
 question, and stop.
 
+Moved 2026-11-30: the rows dock in the assistant's column, under its header, and the toolbar's
+toggle carries a dot and a count while the column is hidden; the Radio sidebar holds them only
+while no AI feature can run, since then there is no column. What follows describes the rows,
+which are the same in either place.
+
 Done 2026-11-29 for schedules (`AutomationRows.swift`, `AutomationsView.swift`). The mirror holds
 `automations` as it holds jobs, each whole, and the Radio sidebar has an AUTOMATIONS section under
 the decoders' rows, absent with none; the plan's word is kept as its head, since the app already

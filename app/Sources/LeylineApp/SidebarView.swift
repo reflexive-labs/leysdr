@@ -28,8 +28,9 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             // A row per running decoder (DA-9), above the filter; nothing while none runs.
             DecodingRowsView()
-            // A row per automation the daemon keeps (AU-4), under them; nothing while none.
-            AutomationRowsView()
+            // A row per automation the daemon keeps (AU-4), under them, while there is no
+            // assistant's column to hold them; nothing while none.
+            AutomationRowsView(dock: .sidebar)
             filter.padding(.bottom, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

@@ -1062,15 +1062,16 @@ scenes:
       - {cmd: file, path: ai/record.jsonl, contains: remove the APRS bookmark}
       - {cmd: file, path: ai/record.jsonl, contains: then stop}
 
-  # The automations in the Radio sidebar (docs/plans/automation.md, AU-4): none, no section;
-  # the assistant makes an hourly wake (its create_automation tool, AU-5) and the sidebar has an
-  # Automations head and a row with its name, "Every hour · wakes the assistant" and its counts,
+  # The automations docked in the assistant's column (docs/plans/automation.md, AU-4): none, no
+  # section; the assistant makes an hourly wake (its create_automation tool, AU-5) and the column
+  # has, under its header, an Automations head and a row with its name, "Every hour · wakes the assistant" and its counts,
   # as `ley automations` lists it; the row's Stop cancels it in the daemon, and the row stays,
-  # dim, saying who stopped it, for a few minutes. The rows' times are to the minute on the
+  # dim, saying who stopped it, for a few minutes. With the column hidden the toolbar's toggle
+  # says one runs. The rows' times are to the minute on the
   # daemon's shifted clock. A row waiting on a question (a woken turn that asks) needs a wake to
   # fire, a minute at least, and is checked by AutomationRowsTests.
   - name: automations
-    covers: [AutomationsView.swift, AutomationRows.swift, SidebarView.swift]
+    covers: [AutomationsView.swift, AutomationRows.swift, AssistantPanel.swift]
     fixtures: [{name: scene_2m}]
     clock: "19:42"
     bookmarks: ../../site/shots/home.csv
@@ -1091,13 +1092,19 @@ scenes:
       - {cmd: ley, args: [automations], expect_stdout: ["hourly GMRS summary", "every 1 h", "active"]}
       - {cmd: snapshot, name: listed}
       - {cmd: ax, name: listed}
-      - {cmd: press, identifier: sidebar.automation.0.stop}
+      - {cmd: menu, menu: "View>Hide Assistant"}
+      - {cmd: hover, identifier: toolbar.assistant}
+      - {cmd: state, expect: {assistant: null, tooltip: "Show Assistant (⇧⌘A) · 1 automation running"}}
+      - {cmd: snapshot, name: hidden}
+      - {cmd: menu, menu: "View>Show Assistant"}
+      - {cmd: press, identifier: assistant.automation.0.stop}
       - {cmd: wait, seconds: 1, expect_log: "automation: cancel auto_"}
       - {cmd: state, expect: {automations.0.name: hourly GMRS summary, automations.0.ended: true, automations.0.status: stopped by the app}}
       - {cmd: ley, args: [automations], expect_stdout: cancelled}
       - {cmd: snapshot, name: stopped}
 
-  # A carrier automation (docs/plans/automation.md, AU-4's addendum), made by a terminal with the
+  # A carrier automation (docs/plans/automation.md, AU-4's addendum), in the Radio sidebar, where
+  # the rows sit while no AI feature can run and there is no column; made by a terminal with the
   # hidden `ley automations create` from automations/gmrs-log.json: listen, record and a note on
   # GMRS channels 1 to 18's half below scene_gmrs's centre, where only channel 1 keys. No wake,
   # so it needs no conversation. Its line names the band `ley` filled in; once the fixture's
@@ -1107,7 +1114,7 @@ scenes:
   # picture is kept: the counts differ from run to run. The ley step's path is from the
   # checkout's root, where make runs leyshots. Stop ends it.
   - name: automations-radio
-    covers: [AutomationsView.swift, AutomationRows.swift]
+    covers: [AutomationsView.swift, AutomationRows.swift, SidebarView.swift]
     fixtures: [{name: scene_gmrs}]
     clock: "19:42"
     stage: {place: radio, settle: 3}

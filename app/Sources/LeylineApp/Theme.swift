@@ -219,6 +219,10 @@ enum Theme {
         /// The column's one left edge, and its right: the header, the transcript, a step and its
         /// opened body, a card, the token line and the field all start this far in.
         static let assistantInset: CGFloat = 16
+        /// The automations docked in the assistant's column: past this many rows they scroll,
+        /// in a box this tall (three rows and part of a fourth).
+        static let assistantAutomationRows = 3
+        static let assistantAutomationsHeight: CGFloat = 190
         /// The space between two exchanges: after the assistant's reply, before your next message.
         static let assistantTurnGap: CGFloat = 14
         /// The space inside an exchange: your message to the steps, a step to the next, the steps

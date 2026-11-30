@@ -4895,7 +4895,7 @@ final class AppSession {
 
     // MARK: Automations (docs/plans/automation.md, AU-4)
 
-    /// The Radio sidebar's automation rows at `now`: the active ones, then those that ended a
+    /// The automation rows at `now`, for the assistant's column or the Radio sidebar: the active ones, then those that ended a
     /// few minutes ago (`AutomationRow.rows`), with the jobs, the Library's listing and the
     /// decoders' titles their lines and recordings read.
     func automationRows(now: Date) -> [AutomationRow] {
@@ -4907,6 +4907,12 @@ final class AppSession {
         return AutomationRow.rows(
             state.automations, conversations: state.conversations, now: daemonNow(now),
             context: context)
+    }
+
+    /// How many automations have not ended: what the toolbar's toggle says while the assistant's
+    /// column, where their rows are, is hidden.
+    var runningAutomations: Int {
+        automationRows(now: Date()).filter { !$0.isEnded }.count
     }
 
     /// One line per automation whose row changed what it says (`automation: auto_… GMRS log:
