@@ -20,6 +20,29 @@ import (
 // asks), so it would change the app they use and depend on it.
 const stagedBundleID = "com.leysdr.app.staged"
 
+// stagedForgotten are the defaults the app remembers between launches (AppSession's `…Key`
+// constants): the place, the panels shown, the bookmarks' order, the last band, the rate and the
+// one-stage gain. A staged run writes none of them, but a launch of the copy by hand does, and a
+// check run that read them started in Library with the assistant open. Each is given an empty
+// value in the launch's arguments domain, which the app reads before its own domain and never
+// writes, and which reads as a key never set; what a launch by hand left in the domain stays
+// there for the next one. TestStagedForgetsAppDefaults keeps the list in step with the app.
+var stagedForgotten = []string{
+	"assistantShown", "bookmarkSort", "gain", "inspectorShown", "lastBand", "place",
+	"sampleRate", "showsDecodedNames",
+}
+
+// stagedArgs are the copy's launch arguments. -ApplePersistenceIgnoreState: the window a previous
+// launch left saved, or a saved state with no windows, is not restored, so the staged window is
+// always a fresh one; then each of stagedForgotten, empty.
+func stagedArgs() []string {
+	args := []string{"-ApplePersistenceIgnoreState", "YES"}
+	for _, k := range stagedForgotten {
+		args = append(args, "-"+k, "")
+	}
+	return args
+}
+
 // stagedRequirement is the copy's designated requirement: its identifier alone.
 const stagedRequirement = `designated => identifier "` + stagedBundleID + `"`
 

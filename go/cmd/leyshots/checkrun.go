@@ -1120,13 +1120,13 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 }
 
 // openApp starts the app with `open -g -n -a`: a new instance, in the background, with only the
-// environment given. -ApplePersistenceIgnoreState keeps a saved window from being restored.
+// environment given and stagedArgs.
 func openApp(ctx context.Context, l appLaunch) error {
 	args := []string{"-g", "-n", "-a", l.app, "--stdout", l.output, "--stderr", l.output}
 	for _, kv := range l.env {
 		args = append(args, "--env", kv)
 	}
-	args = append(args, "--args", "-ApplePersistenceIgnoreState", "YES")
+	args = append(append(args, "--args"), stagedArgs()...)
 	if b, err := exec.CommandContext(ctx, "open", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("open %s: %w: %s; build it with: make app-bundle", l.app, err, strings.TrimSpace(string(b)))
 	}

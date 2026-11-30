@@ -1198,7 +1198,16 @@ the person's own settings. AppKit writes some keys of its own all the same (a wi
 under `NSWindow Frame …`), so `leyshots` never launches the bundle it is given: it launches a
 copy in `tmp/staged-app/` whose `CFBundleIdentifier` is `com.leysdr.app.staged`, ad-hoc signed
 again and remade only when the source's executable or `Info.plist` changes. Its defaults, saved
-state and window frames are that copy's, never the person's app's. Nothing in the app keys on the
+state and window frames are that copy's, never the person's app's.
+
+A launch of that copy by hand is not staged, so it remembers what it is left showing
+(`place`, `assistantShown`, `lastBand`, `sampleRate`…) in `com.leysdr.app.staged`, and a run that
+read those keys started in the Library with the assistant open. `leyshots` therefore launches the
+copy with each key the app remembers given empty in the arguments domain (`-place ''`, the list
+`stagedForgotten` in `go/cmd/leyshots/staged.go`), which the app reads before its own domain and
+which reads as a key never set: every scene and shot starts as a first launch does. Nothing is
+deleted, so what a launch by hand left is there for the next one by hand. `TestStagedForgetsAppDefaults`
+fails when the app gains a remembered key (a `static let …Key = "…"`) the list lacks. Nothing in the app keys on the
 identifier: Sparkle does not start in a staged run, the launch agent is not registered when
 `LEYLINE_SOCKET` names a socket, and the CLI link is only made from its menu item. The stage is applied once, in the order of the table, after the daemon
 is live and the window has its channel, or 5 s after that if no channel arrives. A scene
