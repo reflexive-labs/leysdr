@@ -286,6 +286,7 @@ final class AppControlTests: XCTestCase {
         let assistant = try XCTUnwrap(back["assistant"] as? [String: Any])
         XCTAssertEqual(assistant["input_focused"] as? Bool, true)
         XCTAssertTrue(assistant["state"] is NSNull)
+        XCTAssertEqual(assistant["notes"] as? [String], [])
         XCTAssertEqual(
             ((assistant["buttons"] as? [[String: Any]])?.first)?["enabled"] as? Bool, false)
         XCTAssertEqual(back["sink"] as? String, "none")

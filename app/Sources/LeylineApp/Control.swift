@@ -762,7 +762,9 @@ import LeylineClient
                 question: elements.first { $0.identifier == "assistant.card.question" }
                     .map { $0.value ?? $0.label },
                 note: elements.first { $0.identifier == "assistant.card.note" }
-                    .map { $0.value ?? $0.label })
+                    .map { $0.value ?? $0.label },
+                notes: (view?.turns ?? []).flatMap(\.steps).compactMap(NoteCard.card(for:))
+                    .map(\.name))
         }
 
         /// The insertion point of the field being typed into, in characters from its start.

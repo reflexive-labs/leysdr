@@ -604,9 +604,11 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
     /// for the note, when the card has no line under its sentence.
     public var question: String?
     public var note: String?
+    /// The note cards on the panel's steps, oldest first, by the note's name (`gmrs-log.md`).
+    public var notes: [String]
 
     enum CodingKeys: String, CodingKey {
-        case turns, state, thinking, input, buttons, question, note
+        case turns, state, thinking, input, buttons, question, note, notes
         case inputFocused = "input_focused"
         case stopShown = "stop_shown"
     }
@@ -614,7 +616,7 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
     public init(
         turns: [Turn] = [], state: String? = nil, thinking: Bool = false, input: String = "",
         inputFocused: Bool = false, stopShown: Bool = false, buttons: [Button] = [],
-        question: String? = nil, note: String? = nil
+        question: String? = nil, note: String? = nil, notes: [String] = []
     ) {
         self.turns = turns
         self.state = state
@@ -625,6 +627,7 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
         self.buttons = buttons
         self.question = question
         self.note = note
+        self.notes = notes
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -638,6 +641,7 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
         try c.encode(buttons, forKey: .buttons)
         try c.encode(question, forKey: .question)
         try c.encode(note, forKey: .note)
+        try c.encode(notes, forKey: .notes)
     }
 }
 

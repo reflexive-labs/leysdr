@@ -4922,6 +4922,44 @@ final class AppSession {
         log("automation", "\(row.id): opened \(c.conversationID) in the assistant")
     }
 
+    // MARK: Notes on the assistant's steps (docs/plans/automation.md, AU-1)
+
+    /// Where a note card's file is on this Mac, through `ResolveLocalPath` of its URI, or why its
+    /// buttons are disabled.
+    func notePath(_ card: NoteCard) async -> Result<String, NoteUnavailable> {
+        guard let daemon, isLive else {
+            return .failure(
+                NoteUnavailable(NoteCard.unavailableWords(code: "UNAVAILABLE", message: "")))
+        }
+        var ref = Leyline_V1_ResourceRef()
+        ref.uri = card.uri
+        do {
+            let path = try await daemon.resources.resolveLocalPath(ref).path
+            guard FileManager.default.fileExists(atPath: path) else {
+                log("assistant", "\(card.uri) resolved to \(path), which is not on this Mac")
+                return .failure(NoteUnavailable(NoteCard.missingWords))
+            }
+            return .success(path)
+        } catch {
+            let e = LeylineError(error)
+            log("assistant", "\(card.uri) not resolved: \(e.code) \(e.message)")
+            return .failure(
+                NoteUnavailable(NoteCard.unavailableWords(code: e.code, message: e.message)))
+        }
+    }
+
+    /// A note card's Open: the file in the app the system opens it with.
+    func openNote(path: String) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        log("assistant", "opened note \(path)")
+    }
+
+    /// A note card's Show in Finder: the file selected in its folder.
+    func revealNote(path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        log("assistant", "revealed note \(path)")
+    }
+
     /// After every mirror change: a tune that leaves the view brings the view to the tuned
     /// channel, and one inside it leaves the view alone (`ViewWindow.followed`). While a rail
     /// drag moves the capture the station it pushes is not followed, or the thumb would jump
