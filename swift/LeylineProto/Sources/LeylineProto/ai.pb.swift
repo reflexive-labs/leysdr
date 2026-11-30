@@ -1124,9 +1124,23 @@ public nonisolated struct Leyline_V1_UserMessage: Sendable {
 
   public var text: String = String()
 
+  /// The client the message came from (SendMessage's caller): where the person talking to the
+  /// assistant is. The worker counts that client's channels as the user's own, so a call that
+  /// needs the radio moves them without asking; unset before the field, when it counts none.
+  public var from: Leyline_V1_ClientInfo {
+    get {_from ?? Leyline_V1_ClientInfo()}
+    set {_from = newValue}
+  }
+  /// Returns true if `from` has been explicitly set.
+  public var hasFrom: Bool {self._from != nil}
+  /// Clears the value of `from`. Subsequent reads from it will return its default value.
+  public mutating func clearFrom() {self._from = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _from: Leyline_V1_ClientInfo? = nil
 }
 
 /// scope is the ResolveActionRequest's, unset when it refuses.
@@ -2717,7 +2731,7 @@ nonisolated extension Leyline_V1_WorkerStart: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Leyline_V1_UserMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}text\0\u{1}from\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2727,24 +2741,33 @@ nonisolated extension Leyline_V1_UserMessage: SwiftProtobuf.Message, SwiftProtob
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.turnID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._from) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.turnID.isEmpty {
       try visitor.visitSingularStringField(value: self.turnID, fieldNumber: 1)
     }
     if !self.text.isEmpty {
       try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
     }
+    try { if let v = self._from {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Leyline_V1_UserMessage, rhs: Leyline_V1_UserMessage) -> Bool {
     if lhs.turnID != rhs.turnID {return false}
     if lhs.text != rhs.text {return false}
+    if lhs._from != rhs._from {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

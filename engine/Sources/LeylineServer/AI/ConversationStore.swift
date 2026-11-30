@@ -249,6 +249,9 @@ actor ConversationStore {
         var event = Leyline_V1_WorkerEvent()
         event.user.turnID = turnID
         event.user.text = trimmed
+        // Where the person is: the worker counts that client's channels as the user's own and
+        // words its replies for it (docs/dev/assistant.md, "The radio and the user's own channels").
+        event.user.from = client.proto
         try write(event, to: current)
         return await commit(id, by: client) { e in
             var turn = Leyline_V1_Turn()
