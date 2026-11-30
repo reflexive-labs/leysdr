@@ -325,27 +325,47 @@ extension View {
         func attribute(_ name: String) -> Any? {
             let o = object
             switch name {
-            case kAXRoleAttribute: return o.accessibilityRole?()?.rawValue
+            case kAXRoleAttribute: return text("accessibilityRole")
             case kAXIdentifierAttribute:
                 // An AppKit window or view answers with its own identifier, as the API reads it.
-                let id = o.accessibilityIdentifier?() ?? ""
+                let id = text("accessibilityIdentifier") ?? ""
                 guard id.isEmpty else { return id }
                 return ((o as? NSWindow)?.identifier ?? (o as? NSView)?.identifier)?.rawValue ?? id
-            case kAXDescriptionAttribute: return o.accessibilityLabel?() ?? nil
-            case kAXTitleAttribute: return o.accessibilityTitle?() ?? nil
+            case kAXDescriptionAttribute: return text("accessibilityLabel")
+            case kAXTitleAttribute: return text("accessibilityTitle")
             case kAXValueAttribute: return o.accessibilityValue?() ?? nil
-            case kAXValueDescriptionAttribute: return o.accessibilityValueDescription?() ?? nil
-            case kAXHelpAttribute: return o.accessibilityHelp?() ?? nil
+            case kAXValueDescriptionAttribute: return text("accessibilityValueDescription")
+            case kAXHelpAttribute: return text("accessibilityHelp")
             case kAXEnabledAttribute:
                 // The API gives an enabled state only for the roles that have one; the others read
                 // enabled in the tree, as they do through it.
-                guard let role = o.accessibilityRole?() ?? nil, Self.enablable.contains(role),
+                guard let role = text("accessibilityRole"),
+                    Self.enablable.contains(NSAccessibility.Role(rawValue: role)),
                     let enabled = o.isAccessibilityEnabled?()
                 else { return nil }
                 return NSNumber(value: enabled)
             default: return nil
             }
         }
+
+        /// The object's answer to a message declared to return a string, read through `ObjCAnswer`:
+        /// a SwiftUI element answered `accessibilityLabel` with something else, and bridging that
+        /// raised an exception no Swift code survives. Anything but a string is logged once a kind
+        /// and read as no answer.
+        private func text(_ selector: String) -> String? {
+            let answer = ObjCAnswer.answer(object, selector)
+            if let text = ObjCAnswer.text(of: answer) { return text }
+            if let answer {
+                let what = "\(selector) of a \(type(of: object)) answered a \(type(of: answer))"
+                if Self.oddAnswers.insert(what).inserted {
+                    log("control", "accessibility: \(what), not a string; read as none")
+                }
+            }
+            return nil
+        }
+
+        /// The kinds of answer `text` has logged, so each is logged once a run.
+        @MainActor private static var oddAnswers: Set<String> = []
 
         /// The roles whose elements say whether they are enabled.
         private static let enablable: Set<NSAccessibility.Role> = [
@@ -357,7 +377,7 @@ extension View {
         /// The children the API would list: an element that is not one of its own (an ignored
         /// container) gives way to its children.
         var children: [ObjectNode] {
-            var out = Self.unignored((object.accessibilityChildren?() ?? nil) ?? [])
+            var out = Self.unignored(Self.childList(object))
             // A popover's window is the child of the element it opened from, as the API lists it.
             for w in Self.overlying where (w.accessibilityParent() as AnyObject?) === object {
                 out.append(w)
@@ -372,8 +392,14 @@ extension View {
             raw.flatMap { child -> [AnyObject] in
                 let e = child as AnyObject
                 if e.isAccessibilityElement?() ?? false { return [e] }
-                return unignored((e.accessibilityChildren?() ?? nil) ?? [])
+                return unignored(childList(e))
             }
+        }
+
+        /// The object's `accessibilityChildren`, taken only when it is an array, for the reason
+        /// `text` reads strings through `ObjCAnswer`.
+        private static func childList(_ object: AnyObject) -> [Any] {
+            (ObjCAnswer.answer(object, "accessibilityChildren") as? NSArray).map { Array($0) } ?? []
         }
 
         /// The frame in the screen's own points from the bottom of the main display. The cell of an

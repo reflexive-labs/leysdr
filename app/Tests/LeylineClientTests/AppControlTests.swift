@@ -403,3 +403,36 @@ final class KeyChordTests: XCTestCase {
         XCTAssertEqual(ViewIdentifier.hitSlug(hits[2], among: hits), "calling")
     }
 }
+
+#if canImport(ObjectiveC)
+    /// An element as the accessibility walk meets one: messages that answer a string, an attributed
+    /// string, something else, or nothing.
+    private final class OddElement: NSObject {
+        @objc func plain() -> Any? { "Play" as NSString }
+        @objc func attributed() -> Any? { NSAttributedString(string: "Stop") }
+        @objc func number() -> Any? { NSNumber(value: 3) }
+        @objc func nothing() -> Any? { nil }
+    }
+
+    final class ObjCAnswerTests: XCTestCase {
+        func testAStringAndAnAttributedStringReadAsTheirText() {
+            let e = OddElement()
+            XCTAssertEqual(ObjCAnswer.text(e, "plain"), "Play")
+            XCTAssertEqual(ObjCAnswer.text(e, "attributed"), "Stop")
+        }
+
+        // Bridged to `String`, as a message declared `String?` is, an answer that is not a string
+        // raises NSInvalidArgumentException: inside a main-actor task, the staged app's crash.
+        func testAnythingElseReadsAsNoAnswerRatherThanRaising() {
+            let e = OddElement()
+            XCTAssertNotNil(ObjCAnswer.answer(e, "number"))
+            XCTAssertNil(ObjCAnswer.text(e, "number"))
+            XCTAssertNil(ObjCAnswer.text(e, "nothing"))
+        }
+
+        func testAMessageTheObjectDoesNotAnswerIsNoAnswer() {
+            XCTAssertNil(ObjCAnswer.answer(OddElement(), "accessibilityLabel"))
+            XCTAssertNil(ObjCAnswer.text(OddElement(), "accessibilityLabel"))
+        }
+    }
+#endif

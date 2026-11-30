@@ -1231,3 +1231,37 @@ public struct ControlLines: Sendable {
         return lines
     }
 }
+
+#if canImport(ObjectiveC)
+    /// What an Objective-C object answers to a message declared to return a string, read without
+    /// trusting the declaration. The accessibility walk sends such messages to SwiftUI's own
+    /// elements, and one answered `accessibilityLabel` with an object that is not a string: Swift's
+    /// bridge to `String` raised an Objective-C exception, which unwound the main actor's task and
+    /// left the concurrency runtime pointing into its freed stack, so the next `@objc` call AppKit
+    /// made into the app (a view's `isFlipped`) crashed in the runtime's isolation check (the
+    /// staged app's SIGSEGV of 2026-11-29). Swift cannot catch that exception, so nothing that could
+    /// raise one is sent.
+    public enum ObjCAnswer {
+        /// The answer to `selector` as text: a string as it is, an attributed string's characters;
+        /// nil when the object does not answer it or answers anything else.
+        public static func text(_ object: AnyObject, _ selector: String) -> String? {
+            text(of: answer(object, selector))
+        }
+
+        /// The object `object` answers to `selector`, a message taking no argument and returning an
+        /// object; nil when it does not respond to it.
+        public static func answer(_ object: AnyObject, _ selector: String) -> AnyObject? {
+            guard let o = object as? NSObject else { return nil }
+            let sel = NSSelectorFromString(selector)
+            guard o.responds(to: sel) else { return nil }
+            return o.perform(sel)?.takeUnretainedValue()
+        }
+
+        /// `value` as text when it is a string or an attributed string, else nil.
+        public static func text(of value: AnyObject?) -> String? {
+            if let s = value as? NSString { return s as String }
+            if let a = value as? NSAttributedString { return a.string }
+            return nil
+        }
+    }
+#endif
