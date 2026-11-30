@@ -161,7 +161,9 @@ func TestPolicyRows(t *testing.T) {
 		{name: "monitor runs", tool: "monitor", args: map[string]any{"range": "gmrs-462", "duration_s": 60}},
 		{
 			name: "monitor with take_over after a refusal asks", tool: "monitor", args: map[string]any{"range": "gmrs-462", "take_over": true},
-			prepare: func(p *Policy) { p.Ran("monitor", nil, Result{Text: "a recording is on the radio. take_over: true watches anyway", IsError: true}) },
+			prepare: func(p *Policy) {
+				p.Ran("monitor", nil, Result{Text: "a recording is on the radio. take_over: true watches anyway", IsError: true})
+			},
 			wantAsk: true, wantSays: []string{"monitor with take_over takes it from them"},
 		},
 		{name: "write_note runs", tool: "write_note", args: map[string]any{"name": "gmrs-log.md", "text": "14:02 ch18"}},

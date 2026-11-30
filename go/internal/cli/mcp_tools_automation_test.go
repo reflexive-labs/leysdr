@@ -95,8 +95,10 @@ func TestMCPMonitorIsLeyMonitor(t *testing.T) {
 
 // A band wider than one capture is refused with its halves, in the tool's words.
 func TestMonitorToolFailureNamesTheTools(t *testing.T) {
-	job := &leylinev1.Job{StatusDetail: "462.5 to 467.8 MHz is wider than one capture; use ley scan, which sweeps",
-		Error: &leylinev1.ErrorDetail{Code: "INVALID_ARGUMENT"}}
+	job := &leylinev1.Job{
+		StatusDetail: "462.5 to 467.8 MHz is wider than one capture; use ley scan, which sweeps",
+		Error:        &leylinev1.ErrorDetail{Code: "INVALID_ARGUMENT"},
+	}
 	if got := monitorToolFailure(job, []string{"gmrs-462", "gmrs-467"}); strings.Contains(got, "ley ") || !strings.Contains(got, "gmrs-462 or gmrs-467") {
 		t.Errorf("got %q", got)
 	}

@@ -246,7 +246,8 @@ func automationThenWords(a *leylinev1.Automation) string {
 
 func automationEveryPhrase(ms int64) string {
 	return strings.TrimPrefix(automationWhen(&leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Schedule{
-		Schedule: &leylinev1.Schedule{Kind: &leylinev1.Schedule_EveryMs{EveryMs: ms}}}}), "every ")
+		Schedule: &leylinev1.Schedule{Kind: &leylinev1.Schedule_EveryMs{EveryMs: ms}},
+	}}), "every ")
 }
 
 func automationLastsPhrase(d time.Duration) string {
