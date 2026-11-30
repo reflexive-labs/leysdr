@@ -19,6 +19,13 @@ What changed for someone using Leyline, newest first. Each released version has 
   when you tune it elsewhere; `ley automations` says "waiting for radio" until nobody has used
   the radio for a minute, and then it goes back. `ley automations` shows what each waits for and
   does ("carrier up in 462.55–462.725 MHz ≥10 dB", "listen, record, note gmrs-log.md").
+- **The app's Automations list shows what the radio is doing for each one.** A row says what it
+  waits for and does in words ("A carrier in GMRS 462 MHz · listens and records", "An APRS
+  record that matches · adds to gmrs-log.md"), then whether it is watching, on a carrier
+  ("listening and recording on channel 18"), or waiting for the radio you took, with why in its
+  tooltip. The recordings it made show as a count that opens the Library on the newest. When an
+  automation moves the channel you are listening to, the inspector names it: "The automation
+  "GMRS log" moved this channel to 462.5625 MHz."
 - **The assistant asks only about what cannot be undone.** It tunes, changes settings, scans,
   listens, records, starts its own decoders and adds bookmarks without a question, and each step
   still shows in the panel. It asks before deleting a recording or a bookmark, importing a CHIRP

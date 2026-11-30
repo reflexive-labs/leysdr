@@ -225,6 +225,28 @@ The check scene `automations` makes one through the assistant's `create_automati
 automation, a firing and a waiting question are `AutomationRowsTests`' until AU-3 and a scene that
 can wait for a wake.
 
+Addendum 2026-11-29, for AU-3's triggers and actions. A row's line words each kind, by the
+narrowest name the trigger carries: `A carrier in GMRS 462 MHz · listens and records`, `A carrier
+on channel 18 · notifies you`, `An APRS record that matches · adds to gmrs-log.md`, `A job ending ·
+wakes the assistant`; more than three actions fold after two (`listens, records and 2 more`), so
+the line keeps to the sidebar's two. A record `when` has `text.bubble` and a job `flag.checkered`.
+A carrier automation's second line is its radio: `watching · fired 3 times, last 14:00`; `carrier
+on channel 18`, `listening and recording on channel 18 +1` in `good`, the app's ink for live
+things (`accent` is the tuned channel's alone), with an `accentRec` dot while a recording runs;
+`waiting for the radio` in `caution` with the daemon's detail in the tooltip. The recordings it
+made are the record jobs created under its id that the Library lists, a count that opens the
+Library on the newest. The daemon's automation writes as a `job` client under its id with its
+name as the label, so the inspector's change note now says `The automation "GMRS log" moved this
+channel to …` rather than `A job …`; `ley`'s `whoChanged` still says `a job` and is the Go
+side's to align. The window never follows a channel an automation keeps of its own, as with any
+job's, so the note is for a listen that moved the window's own channel. The scene
+`automations-radio` makes one with `ley automations create` from a file (no wake, so no
+conversation), on scene_gmrs's channel 1, and reads the row's changes from the app's log, because
+when the fixture keys is not the scene's; it keeps no picture for that reason. Not covered by a
+scene: `waiting for the radio`, which needs a person's tune to move a file radio that cannot be
+moved, and a listen moving the window's own channel, which needs the automation's owner to be the
+app (`AutomationRowsTests` and `ChangeNoteTests` hold both).
+
 ### AU-5 `[x]` The assistant's tools, the gate and the prompt
 
 Lands after the 2026-11-29 gate change (asks only for what cannot be taken back), on which it
