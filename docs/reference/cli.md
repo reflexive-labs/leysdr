@@ -108,6 +108,17 @@ ley                                  # bare: orientation screen on a TTY (see be
 │   ├── path <id> [--part N]         # where it is on this machine, for Finder or another tool
 │   └── delete <id> [--yes]          # the whole recording; asks on a terminal, refused while its job runs
 │                                    # Resources.ListResources / GetResource / ResolveLocalPath / DeleteResource
+├── notes
+│   ├── show <name>                  # the note as it is, nothing added
+│   ├── path <name>                  # where its file is, for open or Finder
+│   ├── append <name> [text...]      # adds a line to its end (stdin with no text), starting it if need be
+│   └── delete <name> [--yes]        # removes the file; asks on a terminal
+│                                    # ley://notes/<name> under <data>/notes: Notes.AppendNote / ReadNote,
+│                                    # and Resources for the list, the path and the delete
+├── automations [--wide] | automations cancel <automation>
+│                                    # the rules the daemon carries out on its own (Automations.ListAutomations /
+│                                    # CancelAutomation): what each waits for, does, how often it fired, when next;
+│                                    # a hidden `automations create <file|->` sends a CreateAutomationRequest in proto3 JSON
 ├── play <file.cf32 | job_ID | ley://recordings/ID[/PART]> [--part N] [--freq F] [--mode M] [--bw N] [--squelch L] [--volume V] [--gain dB|auto|STAGE=dB,...] [--loop] [--persistent] [--no-audio]
 │                                    # FilePlaybackDevice through the same pipeline; a recording's id or URI
 │                                    # is resolved to its part file first. An audio part holds what a
@@ -492,6 +503,34 @@ prints the `DeletedResource` (`{"uri": "ley://recordings/job_…", "freedBytes":
 daemon refuses a recording whose job is running (`FAILED_PRECONDITION`, the message says to
 cancel the job first, and `ley` adds `Run: ley jobs cancel job_…`) and a part's URI
 (`INVALID_ARGUMENT`: a recording is deleted whole).
+
+`ley notes` lists the notes through `Resources.ListResources(NOTE)`, newest change first, as `NAME`,
+`SIZE` and `CHANGED`; a note is a text file in `<data>/notes` (beside the conversations) that the
+assistant appends to and a person opens, `ley://notes/<name>`. A name is lower-case letters, digits
+and `-`, ending in `.md`, `.txt` or `.csv`; any other is `INVALID_ARGUMENT` from the daemon.
+`ley notes show <name>` prints the text exactly as it is (`Notes.ReadNote`), `ley notes path <name>`
+the file alone (`open "$(ley notes path gmrs-log.md)"`), and `ley notes append <name> [text...]`
+adds the words, or stdin when there are none, to the end with a newline after them, creating the
+note, and prints its URI (`Notes.AppendNote`). Nothing replaces or truncates a note: it only grows,
+and stops at 1 MiB, as the folder stops at 64 notes, each `FAILED_PRECONDITION` with a message that
+says which. `ley notes delete <name>` asks as `recordings delete` does and removes the file
+(`Resources.DeleteResource`). Every name argument takes the bare name or its `ley://notes/` URI.
+`--json`: `ley notes` prints a `ListResourcesResponse`, `show` a `NoteText`, `path` a `LocalPath`,
+`append` the `Note` after the append and `delete` the `DeletedResource`.
+
+`ley automations` lists the automations (`automation.proto`), newest first: `NAME`, `WAITS FOR`
+(`every 1 h`, `daily at 08:30`, `once at 15:04`), `DOES` (`wake conv_…`), `STATE` (`active`, `wake
+waiting` while a wake waits for its conversation to be idle, `completed (expired)`, `completed
+(max firings)`, `completed (once)`, `cancelled`, `cancelled (conversation gone)`), `FIRED` (`3 of
+100`), `LAST` and `NEXT` (the clock today, the date otherwise); `--wide` adds `ID`. An automation
+is the daemon's and outlives its creator and a restart; ended ones are listed for 7 days. `ley
+automations cancel <automation>` takes an id, an id prefix or a row number, as `jobs cancel` does,
+and prints `auto_… cancelled`; one already ended is left as it is. `--json`: `ley automations`
+prints a `ListAutomationsResponse` and `cancel` the `Automation`. The assistant makes automations;
+`ley automations create <file | ->`, hidden, sends a `CreateAutomationRequest` written as proto3
+JSON and prints the new id (`--json` the `Automation`), for tests and scripts. The daemon's
+refusals (a schedule under a minute, more than 7 days, a ninth automation on one conversation)
+are its own words (docs/dev/engine-internals.md, "Automations").
 
 **What `ley play` does with a recording depends on what is in it.** An **IQ** part is raw samples,
 so it is attached as a pretend radio and tuned, exactly as a fixture is. An **audio** part is a

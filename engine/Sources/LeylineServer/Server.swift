@@ -59,6 +59,8 @@ package final class Daemon: Sendable {
         var programLocator: ProgramLocator = .init()
         /// When an idle conversation ends; a test shortens it and brings its own clock.
         var conversationTiming = ConversationStore.Timing()
+        /// The automations' clock and tick; a test brings its own clock, or ticks by hand.
+        var automationTiming = AutomationStore.Timing()
         /// `--file-scan-dwell`: the shortest dwell a scan on a file device runs at, in ms; 0 leaves
         /// the request's. A check scene sets it to see a sweep in progress; other radios ignore it.
         package var fileScanDwellMs: UInt32 = 0
@@ -148,6 +150,8 @@ package final class Daemon: Sendable {
     let ledger: Ledger
     /// The assistant's conversations and their workers.
     let conversations: ConversationStore
+    /// The automations, which wake those conversations.
+    let automations: AutomationStore
     private let server: GRPCServer<HTTP2ServerTransport.Posix>
     private let log = Logger(label: "leyline.daemon")
     /// `secretStoreLocation` of the key store, logged at start-up.
@@ -179,14 +183,30 @@ package final class Daemon: Sendable {
         jobs = JobStore(store: store, allocator: allocator, decoders: decoders, records: recordStore,
                         recordings: recordings, usage: usage, credentials: credentials,
                         fileScanDwellMs: config.fileScanDwellMs, decodeStallAfter: config.decodeStallAfter)
+        let notes = NoteStore(directory: NoteStore.directory(inData: config.dataPath))
         let worker = WorkerProcess(leyPath: config.leyPath, locator: config.programLocator, socketPath: config.socketPath)
         let session = store
+        // The conversation store tells the automation store what its conversations do, and the
+        // automation store wakes them: each needs the other, so the hearing goes through a box
+        // filled once both exist.
+        let hearing = ConversationHearing()
         conversations = ConversationStore(credentials: credentials, spawner: worker,
                                           directory: ConversationStore.directory(inData: config.dataPath),
                                           timing: config.conversationTiming,
-                                          forget: { await session.forgetConversation($0) }) {
+                                          forget: {
+                                              await session.forgetConversation($0)
+                                              hearing.deleted($0)
+                                          }) {
             await session.publishConversation($0, by: $1)
+            hearing.changed($0)
         }
+        let conversationStore = conversations
+        automations = AutomationStore(path: AutomationStore.path(inStore: config.storePath), timing: config.automationTiming,
+                                      wake: { await conversationStore.wake($0) },
+                                      lookup: { try? await conversationStore.get($0).state }) {
+            await session.publishAutomation($0, version: $1, by: $2)
+        }
+        hearing.fill(automations)
         // Transport policy for a local, user-trusted socket. The default keepalive policy counts any
         // client PING arriving sooner than five minutes after the previous one as a strike while a
         // stream is open and sends GOAWAY on the third strike — but grpc-go pings for bandwidth
@@ -202,10 +222,12 @@ package final class Daemon: Sendable {
                 BulkService(store: store, registry: streams),
                 JobsService(jobs: jobs, store: store),
                 DecodersService(jobs: jobs, store: store, listsTestOnly: config.listsTestOnly),
-                ResourcesService(jobs: jobs, store: store),
+                ResourcesService(jobs: jobs, notes: notes, store: store),
+                NotesService(notes: notes, store: store),
                 CredentialsService(credentials: credentials, worker: worker, store: store, jobs: jobs),
                 UsageService(recorder: usage, store: store),
                 AssistantService(conversations: conversations, store: store),
+                AutomationsService(automations: automations, store: store),
             ],
             interceptors: [ClientContextInterceptor()]
         )
@@ -294,6 +316,11 @@ package final class Daemon: Sendable {
         let conversations = conversations
         await conversations.load()
         await store.setConversationsProvider { await conversations.list() }
+        // After the conversations, so a wake that waited across the restart finds its own.
+        let automations = automations
+        await automations.load()
+        await store.setAutomationsProvider { await automations.list() }
+        await automations.start()
         log.info("AI keys in \(secretsLocation)")
         log.info("leylined \(config.version) listening on \(config.socketPath)")
         var served: (any Error)?
@@ -389,6 +416,7 @@ package final class Daemon: Sendable {
         server.beginGracefulShutdown()
         // Every assistant worker goes and every conversation watch ends; the conversations stay
         // on disk for the next daemon.
+        await automations.stop()
         await conversations.stopAll()
         // Before the store: a running sweep holds a lease on a capture and must give it back
         // while there is still a store to give it back to.
@@ -396,6 +424,30 @@ package final class Daemon: Sendable {
         await streams.closeAll()
         await store.shutdown()
         await registry.stop()
+    }
+}
+
+/// What the conversation store's events say to the automation store, which is made after it: a
+/// conversation that changed (an idle one is offered the wakes that wait for it, an ended one
+/// cancels its automations) and one that was deleted. Each is heard on a task of its own, so the
+/// conversation store never waits on a wake it caused.
+final class ConversationHearing: Sendable {
+    private let automations = Mutex<AutomationStore?>(nil)
+
+    func fill(_ store: AutomationStore) {
+        automations.withLock { $0 = store }
+    }
+
+    func changed(_ conversation: Leyline_V1_Conversation) {
+        guard let store = automations.withLock({ $0 }) else { return }
+        let id = conversation.conversationID
+        let state = conversation.state
+        Task { await store.conversationChanged(id, state: state) }
+    }
+
+    func deleted(_ id: String) {
+        guard let store = automations.withLock({ $0 }) else { return }
+        Task { await store.conversationDeleted(id) }
     }
 }
 

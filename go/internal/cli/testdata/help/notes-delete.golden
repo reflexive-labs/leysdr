@@ -1,0 +1,22 @@
+delete removes the note's file. On a terminal it asks first; --yes deletes
+without asking, and is required when stdin is not a terminal. Deleting the
+file in Finder does the same thing.
+
+--json prints a DeletedResource: the uri and freed_bytes.
+
+Usage:
+  ley notes delete <name> [flags]
+
+Examples:
+  ley notes delete gmrs-log.md
+  ley notes delete gmrs-log.md --yes
+
+Flags:
+  -h, --help   help for delete
+  -y, --yes    delete without asking
+
+Global Flags:
+      --ascii           draw with ASCII only (no box, bar or tree glyphs)
+      --color string    colour output: auto, always or never (default "auto")
+      --json            machine output: proto3 JSON (NDJSON for streams)
+      --socket string   daemon socket path (default: user daemon UDS, $LEYLINE_SOCKET)

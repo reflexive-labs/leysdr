@@ -9,8 +9,9 @@ requirements a client author needs before the first RPC.
 `proto/leyline/v1` is the whole contract, one file per plane plus jobs and the shared types:
 `control.proto` (discovery, captures, channels, sinks, events), `telemetry.proto` (meters, squelch
 transitions, detections), `bulk.proto` (IQ, FFT rows, audio), `jobs.proto` (scan, monitor,
-recording and decoder jobs, with watch reserved) and `common.proto` (`SampleTime`,
-`CaptureAnchor`, `Gap`, `ErrorDetail`). Changes within v1 are additive only: new fields get
+recording and decoder jobs, with watch reserved; the resources and notes), `automation.proto` (the
+rules the daemon carries out on its own) and `common.proto` (`SampleTime`, `CaptureAnchor`, `Gap`,
+`ErrorDetail`). Changes within v1 are additive only: new fields get
 new numbers, nothing is renamed or retyped, and reserved numbers stay reserved.
 
 Ids are prefixed ULIDs (`dev_`, `cap_`, `chan_`, `job_`); resources are `ley://<kind>/<id>` URIs.

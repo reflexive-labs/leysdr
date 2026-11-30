@@ -1335,6 +1335,16 @@ public nonisolated struct Leyline_V1_Event: @unchecked Sendable {
     set {_uniqueStorage()._body = .conversation(newValue)}
   }
 
+  /// An automation changed: created, fired, folded a wake, ended. The whole Automation each
+  /// time, an ended one included (automation.proto).
+  public var automation: Leyline_V1_Automation {
+    get {
+      if case .automation(let v)? = _storage._body {return v}
+      return Leyline_V1_Automation()
+    }
+    set {_uniqueStorage()._body = .automation(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Body: Equatable, Sendable {
@@ -1363,6 +1373,9 @@ public nonisolated struct Leyline_V1_Event: @unchecked Sendable {
     case usage(Leyline_V1_UsageLine)
     /// An assistant conversation changed: the whole Conversation, an ended one included.
     case conversation(Leyline_V1_Conversation)
+    /// An automation changed: created, fired, folded a wake, ended. The whole Automation each
+    /// time, an ended one included (automation.proto).
+    case automation(Leyline_V1_Automation)
 
   }
 
@@ -1703,59 +1716,91 @@ public nonisolated struct Leyline_V1_GetStateRequest: Sendable {
   fileprivate var _scope: Leyline_V1_EventScope? = nil
 }
 
-public nonisolated struct Leyline_V1_GetStateResponse: Sendable {
+public nonisolated struct Leyline_V1_GetStateResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var devices: [Leyline_V1_DeviceDescriptor] = []
+  public var devices: [Leyline_V1_DeviceDescriptor] {
+    get {_storage._devices}
+    set {_uniqueStorage()._devices = newValue}
+  }
 
-  public var captures: [Leyline_V1_Capture] = []
+  public var captures: [Leyline_V1_Capture] {
+    get {_storage._captures}
+    set {_uniqueStorage()._captures = newValue}
+  }
 
-  public var channels: [Leyline_V1_Channel] = []
+  public var channels: [Leyline_V1_Channel] {
+    get {_storage._channels}
+    set {_uniqueStorage()._channels = newValue}
+  }
 
-  public var sinks: [Leyline_V1_Sink] = []
+  public var sinks: [Leyline_V1_Sink] {
+    get {_storage._sinks}
+    set {_uniqueStorage()._sinks = newValue}
+  }
 
   /// events after this seq are newer than this snapshot
-  public var eventSeq: UInt64 = 0
+  public var eventSeq: UInt64 {
+    get {_storage._eventSeq}
+    set {_uniqueStorage()._eventSeq = newValue}
+  }
 
   public var daemon: Leyline_V1_DaemonInfo {
-    get {_daemon ?? Leyline_V1_DaemonInfo()}
-    set {_daemon = newValue}
+    get {_storage._daemon ?? Leyline_V1_DaemonInfo()}
+    set {_uniqueStorage()._daemon = newValue}
   }
   /// Returns true if `daemon` has been explicitly set.
-  public var hasDaemon: Bool {self._daemon != nil}
+  public var hasDaemon: Bool {_storage._daemon != nil}
   /// Clears the value of `daemon`. Subsequent reads from it will return its default value.
-  public mutating func clearDaemon() {self._daemon = nil}
+  public mutating func clearDaemon() {_uniqueStorage()._daemon = nil}
 
   /// running and recently finished; reconnect renders these like the rest
-  public var jobs: [Leyline_V1_Job] = []
+  public var jobs: [Leyline_V1_Job] {
+    get {_storage._jobs}
+    set {_uniqueStorage()._jobs = newValue}
+  }
 
   /// recordings the daemon is playing right now
-  public var playbacks: [Leyline_V1_Playback] = []
+  public var playbacks: [Leyline_V1_Playback] {
+    get {_storage._playbacks}
+    set {_uniqueStorage()._playbacks = newValue}
+  }
 
   /// the keys (never their secrets) and each feature's model
   public var ai: Leyline_V1_AIState {
-    get {_ai ?? Leyline_V1_AIState()}
-    set {_ai = newValue}
+    get {_storage._ai ?? Leyline_V1_AIState()}
+    set {_uniqueStorage()._ai = newValue}
   }
   /// Returns true if `ai` has been explicitly set.
-  public var hasAi: Bool {self._ai != nil}
+  public var hasAi: Bool {_storage._ai != nil}
   /// Clears the value of `ai`. Subsequent reads from it will return its default value.
-  public mutating func clearAi() {self._ai = nil}
+  public mutating func clearAi() {_uniqueStorage()._ai = nil}
 
   /// the ledger's lines, the same ones Event.usage updates
-  public var usage: [Leyline_V1_UsageLine] = []
+  public var usage: [Leyline_V1_UsageLine] {
+    get {_storage._usage}
+    set {_uniqueStorage()._usage = newValue}
+  }
 
   /// the assistant's conversations, ended ones included
-  public var conversations: [Leyline_V1_Conversation] = []
+  public var conversations: [Leyline_V1_Conversation] {
+    get {_storage._conversations}
+    set {_uniqueStorage()._conversations = newValue}
+  }
+
+  /// the automations, those that ended in the last 7 days included
+  public var automations: [Leyline_V1_Automation] {
+    get {_storage._automations}
+    set {_uniqueStorage()._automations = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _daemon: Leyline_V1_DaemonInfo? = nil
-  fileprivate var _ai: Leyline_V1_AIState? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Leyline_V1_DaemonInfo: Sendable {
@@ -3274,7 +3319,7 @@ nonisolated extension Leyline_V1_WriteSummary: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Leyline_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{3}caused_by\0\u{1}device\0\u{1}capture\0\u{1}channel\0\u{1}sink\0\u{3}write_rejected\0\u{1}anchor\0\u{1}job\0\u{1}playback\0\u{1}ai\0\u{1}usage\0\u{1}conversation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{3}caused_by\0\u{1}device\0\u{1}capture\0\u{1}channel\0\u{1}sink\0\u{3}write_rejected\0\u{1}anchor\0\u{1}job\0\u{1}playback\0\u{1}ai\0\u{1}usage\0\u{1}conversation\0\u{1}automation\0")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -3456,6 +3501,19 @@ nonisolated extension Leyline_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Me
             _storage._body = .conversation(v)
           }
         }()
+        case 14: try {
+          var v: Leyline_V1_Automation?
+          var hadOneofValue = false
+          if let current = _storage._body {
+            hadOneofValue = true
+            if case .automation(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._body = .automation(v)
+          }
+        }()
         default: break
         }
       }
@@ -3518,6 +3576,10 @@ nonisolated extension Leyline_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Me
       case .conversation?: try {
         guard case .conversation(let v)? = _storage._body else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      }()
+      case .automation?: try {
+        guard case .automation(let v)? = _storage._body else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
       }()
       case nil: break
       }
@@ -4162,83 +4224,146 @@ nonisolated extension Leyline_V1_GetStateRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Leyline_V1_GetStateResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetStateResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{1}captures\0\u{1}channels\0\u{1}sinks\0\u{3}event_seq\0\u{1}daemon\0\u{1}jobs\0\u{1}playbacks\0\u{1}ai\0\u{1}usage\0\u{1}conversations\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{1}captures\0\u{1}channels\0\u{1}sinks\0\u{3}event_seq\0\u{1}daemon\0\u{1}jobs\0\u{1}playbacks\0\u{1}ai\0\u{1}usage\0\u{1}conversations\0\u{1}automations\0")
+
+  fileprivate class _StorageClass {
+    var _devices: [Leyline_V1_DeviceDescriptor] = []
+    var _captures: [Leyline_V1_Capture] = []
+    var _channels: [Leyline_V1_Channel] = []
+    var _sinks: [Leyline_V1_Sink] = []
+    var _eventSeq: UInt64 = 0
+    var _daemon: Leyline_V1_DaemonInfo? = nil
+    var _jobs: [Leyline_V1_Job] = []
+    var _playbacks: [Leyline_V1_Playback] = []
+    var _ai: Leyline_V1_AIState? = nil
+    var _usage: [Leyline_V1_UsageLine] = []
+    var _conversations: [Leyline_V1_Conversation] = []
+    var _automations: [Leyline_V1_Automation] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _devices = source._devices
+      _captures = source._captures
+      _channels = source._channels
+      _sinks = source._sinks
+      _eventSeq = source._eventSeq
+      _daemon = source._daemon
+      _jobs = source._jobs
+      _playbacks = source._playbacks
+      _ai = source._ai
+      _usage = source._usage
+      _conversations = source._conversations
+      _automations = source._automations
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.devices) }()
-      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.captures) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.channels) }()
-      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.sinks) }()
-      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.eventSeq) }()
-      case 6: try { try decoder.decodeSingularMessageField(value: &self._daemon) }()
-      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.jobs) }()
-      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.playbacks) }()
-      case 9: try { try decoder.decodeSingularMessageField(value: &self._ai) }()
-      case 10: try { try decoder.decodeRepeatedMessageField(value: &self.usage) }()
-      case 11: try { try decoder.decodeRepeatedMessageField(value: &self.conversations) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeRepeatedMessageField(value: &_storage._devices) }()
+        case 2: try { try decoder.decodeRepeatedMessageField(value: &_storage._captures) }()
+        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._channels) }()
+        case 4: try { try decoder.decodeRepeatedMessageField(value: &_storage._sinks) }()
+        case 5: try { try decoder.decodeSingularUInt64Field(value: &_storage._eventSeq) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._daemon) }()
+        case 7: try { try decoder.decodeRepeatedMessageField(value: &_storage._jobs) }()
+        case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._playbacks) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._ai) }()
+        case 10: try { try decoder.decodeRepeatedMessageField(value: &_storage._usage) }()
+        case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._conversations) }()
+        case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._automations) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.devices.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.devices, fieldNumber: 1)
-    }
-    if !self.captures.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.captures, fieldNumber: 2)
-    }
-    if !self.channels.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.channels, fieldNumber: 3)
-    }
-    if !self.sinks.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.sinks, fieldNumber: 4)
-    }
-    if self.eventSeq != 0 {
-      try visitor.visitSingularUInt64Field(value: self.eventSeq, fieldNumber: 5)
-    }
-    try { if let v = self._daemon {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-    } }()
-    if !self.jobs.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.jobs, fieldNumber: 7)
-    }
-    if !self.playbacks.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.playbacks, fieldNumber: 8)
-    }
-    try { if let v = self._ai {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
-    } }()
-    if !self.usage.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.usage, fieldNumber: 10)
-    }
-    if !self.conversations.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.conversations, fieldNumber: 11)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._devices.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._devices, fieldNumber: 1)
+      }
+      if !_storage._captures.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._captures, fieldNumber: 2)
+      }
+      if !_storage._channels.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._channels, fieldNumber: 3)
+      }
+      if !_storage._sinks.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._sinks, fieldNumber: 4)
+      }
+      if _storage._eventSeq != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._eventSeq, fieldNumber: 5)
+      }
+      try { if let v = _storage._daemon {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      if !_storage._jobs.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._jobs, fieldNumber: 7)
+      }
+      if !_storage._playbacks.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._playbacks, fieldNumber: 8)
+      }
+      try { if let v = _storage._ai {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
+      if !_storage._usage.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._usage, fieldNumber: 10)
+      }
+      if !_storage._conversations.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._conversations, fieldNumber: 11)
+      }
+      if !_storage._automations.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._automations, fieldNumber: 12)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Leyline_V1_GetStateResponse, rhs: Leyline_V1_GetStateResponse) -> Bool {
-    if lhs.devices != rhs.devices {return false}
-    if lhs.captures != rhs.captures {return false}
-    if lhs.channels != rhs.channels {return false}
-    if lhs.sinks != rhs.sinks {return false}
-    if lhs.eventSeq != rhs.eventSeq {return false}
-    if lhs._daemon != rhs._daemon {return false}
-    if lhs.jobs != rhs.jobs {return false}
-    if lhs.playbacks != rhs.playbacks {return false}
-    if lhs._ai != rhs._ai {return false}
-    if lhs.usage != rhs.usage {return false}
-    if lhs.conversations != rhs.conversations {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._devices != rhs_storage._devices {return false}
+        if _storage._captures != rhs_storage._captures {return false}
+        if _storage._channels != rhs_storage._channels {return false}
+        if _storage._sinks != rhs_storage._sinks {return false}
+        if _storage._eventSeq != rhs_storage._eventSeq {return false}
+        if _storage._daemon != rhs_storage._daemon {return false}
+        if _storage._jobs != rhs_storage._jobs {return false}
+        if _storage._playbacks != rhs_storage._playbacks {return false}
+        if _storage._ai != rhs_storage._ai {return false}
+        if _storage._usage != rhs_storage._usage {return false}
+        if _storage._conversations != rhs_storage._conversations {return false}
+        if _storage._automations != rhs_storage._automations {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

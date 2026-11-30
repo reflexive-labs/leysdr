@@ -234,7 +234,10 @@ actor ConversationStore {
     /// Adds the user's turn and hands it to the worker, starting one told to resume from the
     /// transcript when the conversation has none. FAILED_PRECONDITION unless IDLE; a worker that
     /// cannot start fails the call as it fails `start`, and the conversation is left as it was.
-    func send(_ id: String, text: String, by client: ClientContext) async throws -> Leyline_V1_Conversation {
+    /// `wake` marks a turn the daemon starts for an automation (ConversationStore+Wake.swift).
+    func send(_ id: String, text: String, by client: ClientContext, wake: WakeMark? = nil) async throws
+        -> Leyline_V1_Conversation
+    {
         var current = try entry(id)
         try Self.requireIdle(current.conversation)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -251,7 +254,8 @@ actor ConversationStore {
         event.user.text = trimmed
         // Where the person is: the worker counts that client's channels as the user's own and
         // words its replies for it (docs/dev/assistant.md, "The radio and the user's own channels").
-        event.user.from = client.proto
+        // A wake has no sender, so the worker keeps the one it had.
+        if let wake { wake.mark(&event.user) } else { event.user.from = client.proto }
         try write(event, to: current)
         return await commit(id, by: client) { e in
             var turn = Leyline_V1_Turn()
@@ -260,6 +264,7 @@ actor ConversationStore {
             turn.text = trimmed
             turn.atNs = WallClock.nowNs()
             turn.done = true
+            wake?.mark(&turn)
             e.conversation.turns.append(turn)
             e.conversation.lastTurnAtNs = turn.atNs
             e.conversation.state = .conversationThinking

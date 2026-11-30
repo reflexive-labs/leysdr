@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// leyline.v1 — automations
+// An automation is one rule the daemon keeps: a `when`, a `then` and limits. The daemon evaluates
+// the `when` and carries out the `then` itself, with nobody connected, and keeps the automation
+// across a restart; it is the daemon's, not its creator's, and lives until it reaches a limit or a
+// client cancels it. One thing a `then` can do is wake the assistant: start a turn in a
+// conversation with the note the assistant wrote for itself and what happened
+// (docs/plans/automation.md, AU-2).
+//
+// Limits are counts and times, never money (docs/design/ai.md, "Deliberately not": prices, cost
+// estimates and budgets): every automation expires and has a most number of firings, and one that
+// reaches either ends COMPLETED, saying which.
+syntax = "proto3";
+package leyline.v1;
+
+option go_package = "github.com/reflexive-labs/leysdr/go/gen/leyline/v1;leylinev1";
+import "leyline/v1/common.proto";
+
+// One automation, whole on every event and every reply.
+message Automation {
+  string automation_id = 1;            // auto_<ulid>
+  string name = 2;                     // what the creator called it, for the list
+  ClientInfo created_by = 3;
+  int64 created_at_ns = 4;             // CLOCK_REALTIME
+  // The conversation a wake starts a turn in. Deleting or ending that conversation cancels the
+  // automation.
+  string conversation_id = 5;
+  AutomationTrigger when = 6;
+  repeated AutomationAction then = 7;  // in the order the daemon carries them out
+  int64 expires_at_ns = 8;             // CLOCK_REALTIME; the automation ends COMPLETED at it
+  uint32 max_firings = 9;              // the automation ends COMPLETED after this many
+  AutomationState state = 10;
+  uint32 firings = 11;                 // how many times the `when` has fired
+  int64 last_fired_at_ns = 12;         // CLOCK_REALTIME; 0 = never
+  // When a schedule fires next; 0 once it will not fire again, and for a `when` that is not a
+  // schedule.
+  int64 next_fire_at_ns = 13;
+  FiringResult last_result = 14;       // what the last firing did; unset before the first
+  AutomationEnd ended = 15;            // set once the state is COMPLETED or CANCELLED
+  // Set while a wake waits for its conversation to be idle (a turn running, a question asked):
+  // what it will carry. One per automation; later firings fold into it.
+  PendingWake pending_wake = 16;
+}
+
+enum AutomationState {
+  AUTOMATION_STATE_UNSPECIFIED = 0;
+  AUTOMATION_ACTIVE = 1;               // waiting for its `when`
+  AUTOMATION_COMPLETED = 2;            // it reached a limit, or a once schedule fired; `ended` says which
+  AUTOMATION_CANCELLED = 3;            // a client cancelled it, or its conversation went; `ended` says which
+}
+
+// What the automation waits for. Only a schedule today; the radio's events (a carrier coming up
+// or going down, a decoded record, a job ending) are AU-3's and arrive as further members.
+message AutomationTrigger {
+  oneof kind {
+    Schedule schedule = 1;
+  }
+}
+
+// When a schedule fires. No cron strings: three kinds cover what was asked for.
+message Schedule {
+  oneof kind {
+    int64 once_at_ns = 1;              // CLOCK_REALTIME; once, then the automation completes
+    int64 every_ms = 2;                // every N ms, the first N ms after it is created; at least 60000
+    uint32 daily_at_minute = 3;        // every day at this many minutes after local midnight, 0..1439
+  }
+}
+
+// One thing the daemon does when the `when` fires. Only wake today; listen, record, note and
+// notify are AU-3's and arrive as further members.
+message AutomationAction {
+  oneof kind {
+    WakeAction wake = 1;
+  }
+}
+
+// Start a turn in the automation's conversation (UserMessage.origin a wake): the daemon writes
+// a block that says which automation, its note, what happened and what else it did, and the
+// worker reads it as a wake rather than as something the user typed.
+message WakeAction {
+  string note = 1;                     // what the assistant wrote for itself to read when woken; at most 4000 characters
+}
+
+// What one firing did.
+message FiringResult {
+  int64 at_ns = 1;                     // CLOCK_REALTIME
+  string summary = 2;                  // in words: "woke conv_01J…", "the wake waits: the conversation is on a turn"
+  ErrorDetail error = 3;               // set when an action failed
+}
+
+// Why an automation ended.
+message AutomationEnd {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    EXPIRED = 1;                       // it reached expires_at_ns
+    MAX_FIRINGS = 2;                   // it fired max_firings times
+    ONCE = 3;                          // a once schedule fired
+    CANCELLED = 4;                     // a client cancelled it; `by` says who
+    CONVERSATION_GONE = 5;             // its conversation was ended or deleted
+  }
+  Reason reason = 1;
+  string message = 2;                  // the same in words
+  int64 at_ns = 3;                     // CLOCK_REALTIME
+  ClientInfo by = 4;                   // who cancelled it; unset when the daemon ended it
+}
+
+// A wake that waits for its conversation: the events of every firing since the last wake, oldest
+// first, at most 20, with a count of the older ones that were folded away.
+message PendingWake {
+  repeated AutomationEvent events = 1;
+  uint32 dropped = 2;                  // events older than the 20 kept
+}
+
+// One thing that happened that a wake tells the assistant about.
+message AutomationEvent {
+  int64 at_ns = 1;                     // CLOCK_REALTIME
+  string text = 2;                     // in words: "the schedule fired (every 1 h)"
+}
+
+// Empty limits take the defaults: 24 hours and 100 firings. lasts_ms is at most 7 days.
+message CreateAutomationRequest {
+  string name = 1;
+  string conversation_id = 2;          // required while wake is the only action
+  AutomationTrigger when = 3;
+  repeated AutomationAction then = 4;
+  int64 lasts_ms = 5;                  // 0 = 24 h; at most 7 days
+  uint32 max_firings = 6;              // 0 = 100
+}
+message AutomationRef { string automation_id = 1; }
+message ListAutomationsRequest {}
+message ListAutomationsResponse { repeated Automation automations = 1; }
+
+// Every reply is the automation's whole state after the call, the same state Event.automation
+// carries.
+service Automations {
+  // INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
+  // minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
+  // conversation or one that already holds 8 active automations.
+  rpc CreateAutomation(CreateAutomationRequest) returns (Automation);
+  // Every automation the daemon keeps, active ones and those that ended in the last 7 days,
+  // newest first.
+  rpc ListAutomations(ListAutomationsRequest) returns (ListAutomationsResponse);
+  rpc GetAutomation(AutomationRef) returns (Automation);
+  // Ends it CANCELLED and drops a wake that waits; one already ended is returned as it is.
+  rpc CancelAutomation(AutomationRef) returns (Automation);
+}
