@@ -5,7 +5,10 @@ package fakedaemon
 import (
 	"context"
 	"fmt"
+	"math"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -148,6 +151,24 @@ func (d *Daemon) carrierRadioLocked(c *leylinev1.CarrierTrigger, now int64) *ley
 			return r
 		}
 	}
+	shareReason := ""
+	for _, cp := range caps {
+		if (c.GetDeviceId() != "" && cp.DeviceId != c.GetDeviceId()) || d.sweeping == cp.DeviceId || cp.SampleRate == 0 {
+			continue
+		}
+		words, why := d.shareLocked(cp, lo, hi)
+		if words != "" {
+			r.State, r.Detail, r.CaptureId = leylinev1.AutomationRadio_HOLDING, "watching "+band+" on "+model(cp.DeviceId)+", "+words, cp.CaptureId
+			return r
+		}
+		if shareReason == "" {
+			shareReason = why
+		}
+	}
+	if shareReason != "" {
+		r.State, r.Detail = leylinev1.AutomationRadio_WAITING, "waiting for a radio: "+shareReason+"; tries again every 5 s"
+		return r
+	}
 	ids := make([]string, 0, len(d.devices))
 	for id := range d.devices {
 		ids = append(ids, id)
@@ -188,6 +209,81 @@ func (d *Daemon) listenerLocked(deviceID string) string {
 		}
 	}
 	return ""
+}
+
+// shareLocked is the daemon's CapturePlanner.shareWatch at the capture's own rate (the fake never
+// raises it, and keeps no recordings or IQ readers to stop a move): when somebody's channel is on
+// the capture, the nearest centre on a 1 kHz grid that puts the range off the DC hole and keeps
+// every channel within 45% of the rate of it. It moves the capture there, the channels keeping
+// their frequencies as the daemon's do, and returns the detail's sharing words; or, when it
+// cannot, why. Both are empty with nobody's channel on the capture.
+func (d *Daemon) shareLocked(cp *capture, lo, hi uint64) (words, why string) {
+	type need struct {
+		hz       uint64
+		bw       uint32
+		whose    string
+		listener string
+	}
+	var needs []need
+	for _, ch := range d.channels {
+		if ch.CaptureId != cp.CaptureId {
+			continue
+		}
+		who := map[string]string{"app": "the app", "cli": "a terminal", "mcp": "an agent", "job": "another job"}[ch.GetOwner().GetKind()]
+		if who == "" {
+			who = "another client"
+		}
+		hz := uint64(int64(cp.CenterHz) + ch.OffsetHz)
+		needs = append(needs, need{hz: hz, bw: ch.BandwidthHz, whose: who + "'s channel on " + units.FormatFrequency(hz), listener: who + " is listening on " + units.FormatFrequency(hz)})
+	}
+	if len(needs) == 0 {
+		return "", ""
+	}
+	sort.Slice(needs, func(i, j int) bool { return needs[i].hz < needs[j].hz })
+	dev := d.devices[cp.DeviceId]
+	band := units.FormatFrequency(lo) + " to " + units.FormatFrequency(hi)
+	if dev.GetDriver() == "file" {
+		return "", fmt.Sprintf("%s plays a recording made at %s and cannot move, and a watch there cannot see %s", dev.GetModel(), units.FormatFrequency(cp.CenterHz), band)
+	}
+	fs := float64(cp.SampleRate)
+	near, far := 0.05*fs, 0.45*fs
+	windows := [][2]float64{{float64(hi) - far, float64(lo) - near}, {float64(hi) + near, float64(lo) + far}}
+	best, bestD := uint64(0), math.Inf(1)
+	for _, w := range windows {
+		for _, n := range needs {
+			reach := far - float64(n.bw)/2
+			w[0], w[1] = math.Max(w[0], float64(n.hz)-reach), math.Min(w[1], float64(n.hz)+reach)
+		}
+		low, high := math.Ceil(w[0]/1000-1e-6)*1000, math.Floor(w[1]/1000+1e-6)*1000
+		if low > high || low <= 0 || !inRange(dev, uint64(low)) {
+			continue
+		}
+		at := math.Min(math.Max(float64(cp.CenterHz), low), high)
+		if dist := math.Abs(at - float64(cp.CenterHz)); dist < bestD {
+			best, bestD = uint64(at), dist
+		}
+	}
+	if best == 0 {
+		return "", fmt.Sprintf("%s, and %s and %s do not fit in one capture of %s at up to %.1f MSPS", needs[0].listener, band,
+			units.FormatFrequency(needs[0].hz), dev.GetModel(), fs/1e6)
+	}
+	delta := int64(best) - int64(cp.CenterHz)
+	cp.CenterHz = best
+	cp.TuningGeneration++
+	d.emit(byDaemon(), cp.Capture)
+	whose := make([]string, 0, len(needs))
+	for _, ch := range d.channels {
+		if ch.CaptureId == cp.CaptureId {
+			ch.OffsetHz -= delta
+			d.emit(byDaemon(), ch)
+		}
+	}
+	for _, n := range needs {
+		if !slices.Contains(whose, n.whose) {
+			whose = append(whose, n.whose)
+		}
+	}
+	return "sharing the radio with " + strings.Join(whose, " and ") + "; moved the radio's centre to " + units.FormatFrequency(best) + " to fit both", ""
 }
 
 // watchable is the daemon's SessionCaptureAllocator.watchable: the whole range on one side of

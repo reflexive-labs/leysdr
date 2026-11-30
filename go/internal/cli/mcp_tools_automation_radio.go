@@ -357,8 +357,10 @@ func (srv *mcpServer) settleRadio(ctx context.Context, a *leylinev1.Automation) 
 }
 
 // radioWords is a carrier automation's hold on the radio in a sentence: watching now, sharing
-// with whom, or waiting and why, and that nothing of the user's was moved for it. Empty for any
-// other `when` and for one that has ended.
+// with whom and what the daemon moved to fit both (its detail says so: "…, sharing the radio with
+// the app's channel on 462.625 MHz; moved the radio's centre to 462.417 MHz to fit both"), or
+// waiting and why, and that nothing of the user's was paused for it. Empty for any other `when`
+// and for one that has ended.
 func (srv *mcpServer) radioWords(st *leylinev1.GetStateResponse, a *leylinev1.Automation, now time.Time) string {
 	r := a.GetRadio()
 	if a.GetWhen().GetCarrier() == nil || a.GetState() != leylinev1.AutomationState_AUTOMATION_ACTIVE {
@@ -373,8 +375,22 @@ func (srv *mcpServer) radioWords(st *leylinev1.GetStateResponse, a *leylinev1.Au
 	case r == nil || r.GetDetail() == "" || r.GetDetail() == "starting":
 		return "it is starting its watch of the radio; list_automations says when it holds it."
 	case r.GetState() == leylinev1.AutomationRadio_HOLDING:
-		s := r.GetDetail() + since
-		if others := srv.sharers(st, r.GetCaptureId(), a.GetAutomationId()); len(others) > 0 {
+		// The daemon names who it shares with when it moved the radio for them; the names are
+		// said here from the state as it is now, so the user's own channel reads as theirs.
+		head, shared, moved := strings.Cut(r.GetDetail(), ", sharing the radio with ")
+		s := head + since
+		others := srv.sharers(st, r.GetCaptureId(), a.GetAutomationId())
+		switch {
+		case moved:
+			names, what, _ := strings.Cut(shared, "; ")
+			if len(others) > 0 {
+				names = joinAnd(others)
+			}
+			s += ", sharing the radio with " + names
+			if what != "" {
+				s += "; " + what
+			}
+		case len(others) > 0:
 			s += ", sharing the radio with " + joinAnd(others) + "; nothing was moved for it"
 		}
 		return s + "."
@@ -385,10 +401,6 @@ func (srv *mcpServer) radioWords(st *leylinev1.GetStateResponse, a *leylinev1.Au
 		why = why[:i]
 	}
 	s := "waiting for the radio" + strings.TrimSuffix(since, " now") + ": " + srv.yoursIn(st, why)
-	if in := srv.listenersInside(st, a.GetWhen().GetCarrier()); len(in) > 0 {
-		s += fmt.Sprintf(". %s inside the watched range, at the radio's centre, and a watch cannot look across the centre of the radio, so it waits rather than move it",
-			joinAnd(in))
-	}
 	return s + "; it starts watching on its own when the radio is free, and nothing of yours was paused for it."
 }
 
@@ -405,33 +417,6 @@ func (srv *mcpServer) sharers(st *leylinev1.GetStateResponse, captureID, self st
 			}
 			out = appendOnce(out, srv.whose(st, cl))
 		}
-	}
-	return out
-}
-
-// listenersInside are the people's channels at a capture's centre inside the watched range: the
-// reason a watch that could otherwise share the radio waits.
-func (srv *mcpServer) listenersInside(st *leylinev1.GetStateResponse, c *leylinev1.CarrierTrigger) []string {
-	lo, hi := c.GetRange().GetMinHz(), c.GetRange().GetMaxHz()
-	var out []string
-	for _, cap := range st.GetCaptures() {
-		centre := cap.GetCenterHz()
-		if centre < lo || centre > hi {
-			continue
-		}
-		for _, cl := range cap.GetClaims() {
-			if cl.GetKind() != leylinev1.ClaimKind_CLAIM_CHANNEL || cl.GetHolder().GetKind() == "job" {
-				continue
-			}
-			out = appendOnce(out, srv.whose(st, cl))
-		}
-	}
-	if len(out) > 0 {
-		verb := "is"
-		if len(out) > 1 {
-			verb = "are"
-		}
-		out[len(out)-1] += " " + verb
 	}
 	return out
 }
@@ -555,17 +540,29 @@ func automationThenProse(a *leylinev1.Automation) string {
 }
 
 // automationRecordings are the recordings the automation's record action made that are still on
-// disk, as ley://recordings ids, and the ones running now. The daemon keeps no list of them on
-// the automation, so they are the record jobs it lists as the automation's (a job is the
-// automation's when the automation made it: created_by is its id) that left a recording.
+// disk, as ley://recordings ids oldest first, and the ones running now. The daemon lists the ones
+// it kept on the automation (recording_ids), which outlive their jobs; an automation kept before
+// that field has none listed, so its recordings are also looked for among the record jobs the
+// daemon still lists as the automation's (a job is the automation's when the automation made it:
+// created_by is its id). With no recordings list to check against (recs nil) the listed ids are
+// given as they are.
 func automationRecordings(st *leylinev1.GetStateResponse, recs []*leylinev1.Resource, a *leylinev1.Automation) (made, running []string) {
+	running = slices.Clone(a.GetRadio().GetRecordJobIds())
+	onDisk := map[string]bool{}
+	for _, r := range recs {
+		onDisk[r.GetUri()] = true
+	}
+	for _, uri := range a.GetRecordingIds() {
+		if (recs == nil || onDisk[uri]) && !slices.Contains(made, uri) {
+			made = append(made, uri)
+		}
+	}
 	jobs := map[string]bool{}
 	for _, j := range st.GetJobs() {
 		if j.GetRecord() != nil && j.GetCreatedBy().GetClientId() == a.GetAutomationId() {
 			jobs[j.GetJobId()] = true
 		}
 	}
-	running = slices.Clone(a.GetRadio().GetRecordJobIds())
 	for _, id := range running {
 		jobs[id] = true
 	}
@@ -574,8 +571,9 @@ func automationRecordings(st *leylinev1.GetStateResponse, recs []*leylinev1.Reso
 		if id == "" {
 			id = strings.TrimPrefix(r.GetUri(), "ley://recordings/")
 		}
-		if jobs[id] && !slices.Contains(running, id) {
-			made = append(made, "ley://recordings/"+id)
+		uri := "ley://recordings/" + id
+		if jobs[id] && !slices.Contains(running, id) && !slices.Contains(made, uri) {
+			made = append(made, uri)
 		}
 	}
 	return made, running
@@ -651,7 +649,8 @@ func (srv *mcpServer) automationProse(st *leylinev1.GetStateResponse, recs []*le
 }
 
 // radioContext is the daemon's state and its recordings, which the words above read; either may
-// be empty when the daemon could not be asked, and the words say less.
+// be empty when the daemon could not be asked, and the words say less. The recordings are nil
+// only then, and an empty list when the daemon has none.
 func (srv *mcpServer) radioContext(ctx context.Context) (*leylinev1.GetStateResponse, []*leylinev1.Resource) {
 	st, err := srv.client.Control.GetState(ctx, &leylinev1.GetStateRequest{})
 	if err != nil {
@@ -661,5 +660,5 @@ func (srv *mcpServer) radioContext(ctx context.Context) (*leylinev1.GetStateResp
 	if err != nil {
 		return st, nil
 	}
-	return st, res.GetResources()
+	return st, append([]*leylinev1.Resource{}, res.GetResources()...)
 }

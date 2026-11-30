@@ -413,8 +413,9 @@ func TestMCPCarrierAutomation(t *testing.T) {
 	}
 }
 
-// Somebody listening on the only radio, outside the watched range, keeps it: the automation
-// waits, says who and that nothing of theirs was paused. The user's own channel reads as theirs.
+// Somebody listening on the only radio, too far from the watched range to share one capture,
+// keeps it: the automation waits, says who and that nothing of theirs was paused. The user's own
+// channel reads as theirs. Inside the range they share it, the radio's centre moved under them.
 func TestMCPCarrierAutomationWaitsForTheRadio(t *testing.T) {
 	t.Parallel()
 	h := newMCPHarnessFor(t, fakedaemon.Options{}, "conv_placeholder")
@@ -446,14 +447,28 @@ func TestMCPCarrierAutomationWaitsForTheRadio(t *testing.T) {
 		t.Errorf("the daemon's retry interval is its own business:\n%s", text)
 	}
 
-	// Inside the range, at the radio's centre, the reason is said.
+	if !strings.Contains(text, "and 462.5375 MHz to 462.7375 MHz and 146.520 MHz do not fit in one capture") {
+		t.Errorf("the result does not say why the two cannot share:\n%s", text)
+	}
+
+	// Inside the range, at the radio's centre, the daemon moves the centre under the user's
+	// channel and the watch shares the radio; the result says what moved.
 	mustRun(t, h.sock, "tune", "462.625", "--no-audio", "--persistent", "--retune")
 	inside := resultText(h.must(t, "create_automation", map[string]any{
 		"name": "ch18 watch", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}},
 		"then": []any{map[string]any{"action": "note", "name": "x.md"}},
 	}))
-	if !strings.Contains(inside, "a watch cannot look across the centre of the radio") {
+	if !strings.Contains(inside, "now, sharing the radio with your channel on 462.625 MHz; moved the radio's centre to 462.417 MHz to fit both.") {
 		t.Errorf("inside the range:\n%s", inside)
+	}
+	st, err = h.client.Control.GetState(t.Context(), &leylinev1.GetStateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range st.GetChannels() {
+		if c := st.GetCaptures()[0]; c.GetCenterHz() != 462_417_000 || int64(c.GetCenterHz())+ch.GetOffsetHz() != 462_625_000 {
+			t.Errorf("the channel keeps 462.625 MHz under the moved centre: capture %d, offset %d", c.GetCenterHz(), ch.GetOffsetHz())
+		}
 	}
 }
 
@@ -495,8 +510,9 @@ func TestMCPRecordAndJobAutomations(t *testing.T) {
 	}
 }
 
-// The recordings an automation made are its record jobs that left a recording, by id; the ones
-// running now are told apart.
+// The recordings an automation made: the ones the daemon lists on it (recording_ids) that are
+// still on disk, then its record jobs that left a recording, by id; the ones running now are told
+// apart.
 func TestAutomationRecordings(t *testing.T) {
 	a := &leylinev1.Automation{AutomationId: "auto_1", Radio: &leylinev1.AutomationRadio{RecordJobIds: []string{"job_live"}}}
 	mine := &leylinev1.ClientInfo{ClientId: "auto_1", Kind: "job"}
@@ -513,5 +529,18 @@ func TestAutomationRecordings(t *testing.T) {
 	made, running := automationRecordings(st, recs, a)
 	if strings.Join(made, " ") != "ley://recordings/job_a" || strings.Join(running, " ") != "job_live" {
 		t.Errorf("made %v, running %v", made, running)
+	}
+
+	// The daemon's own list comes first and outlives the jobs: job_old's job is trimmed, and a
+	// listed recording deleted since is left out. job_a is found among the jobs as before, once.
+	a.RecordingIds = []string{"ley://recordings/job_old", "ley://recordings/job_deleted", "ley://recordings/job_a"}
+	recs = append(recs, &leylinev1.Resource{Uri: "ley://recordings/job_old", OriginatingJobId: "job_old"})
+	made, _ = automationRecordings(st, recs, a)
+	if strings.Join(made, " ") != "ley://recordings/job_old ley://recordings/job_a" {
+		t.Errorf("made %v", made)
+	}
+	// With no recordings list to check against, the daemon's list is given as it is.
+	if made, _ = automationRecordings(st, nil, a); len(made) != 3 {
+		t.Errorf("made without a recordings list: %v", made)
 	}
 }
