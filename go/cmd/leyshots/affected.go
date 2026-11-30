@@ -164,6 +164,15 @@ func (s *CheckScene) inputs(resolve func(string) string) []string {
 		if s.App[i].Stage != nil {
 			add(s.App[i].Stage.ImportChirp)
 		}
+		// A ley step runs from the checkout's root (localRun.leyCmd), so an argument naming a file
+		// under app/checks is root-relative; resolve takes paths from this directory, two below.
+		if c := s.App[i].Cmd; c == "ley" || c == "ley_bg" {
+			for _, arg := range s.App[i].Args {
+				if strings.HasPrefix(arg, checksDir+"/") {
+					add(filepath.Join("..", "..", filepath.FromSlash(arg)))
+				}
+			}
+		}
 	}
 	return out
 }
