@@ -417,7 +417,14 @@ is once per process, so installing or replacing a library requires a daemon rest
   fails is held by another program (rtl_tcp, SDR++, GQRX): the registry reports it `IN_USE` with
   feature `held_externally`, logs it once, and re-probes on a doubling backoff (2 s up to 60 s)
   rather than every poll, because each failed `rtlsdr_open` makes librtlsdr print its
-  `usb_claim_interface` complaint to stderr. A successful re-probe (or one of our own captures
+  `usb_claim_interface` complaint to stderr. On macOS each failed open also asks the IORegistry
+  who holds the interface (`USBHolder.lookup`: the `IOUserClientCreator` of an
+  `AppleUSBHostInterfaceUserClient` under the device's `IOUSBHostInterface`; clients on the device
+  itself are only listers, such as browsers) and publishes it as `held_by` and `held_by_pid`, which
+  the `DEVICE_BUSY` message names too. Another process is preferred over the daemon's own pid; the
+  own pid alone is a stale handle (libusb on darwin keeps the plugin of a claim that failed, and
+  every later open fails with -1000), logged once as a warning: the radio stays `IN_USE` until the
+  daemon restarts or the radio is replugged. A successful re-probe (or one of our own captures
   opening it) flips it back to `AVAILABLE` with the real tuner and gain table, and logs that the
   dongle "is available again". The poll cannot tell a dongle has been let go without trying to
   open it, so a capture often gets there first: `RTLSDRDevice.open` reads the tuner type and gain

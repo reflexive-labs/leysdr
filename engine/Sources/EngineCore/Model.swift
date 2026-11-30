@@ -83,8 +83,9 @@ package enum GainMode: Hashable, Sendable {
 
 /// Vendor features without schema changes. Well-known keys: "bias_tee", "direct_sampling",
 /// "tx_capable", "full_duplex", "ppm_correction", "tuner", "serial_collision" (two dongles share a
-/// serial; ids fall back to enumeration order) and "held_externally" (another program has the
-/// dongle; state reads IN_USE until it is released).
+/// serial; ids fall back to enumeration order), "held_externally" (another program has the
+/// dongle; state reads IN_USE until it is released), and with it, when the IORegistry names the
+/// process, "held_by" (its name) and "held_by_pid" (its pid; the daemon's own is a stale handle).
 package enum FeatureValue: Hashable, Sendable {
     case flag(Bool)
     case integer(Int64)
@@ -222,7 +223,11 @@ package struct EngineError: Error, Hashable, Sendable, CustomStringConvertible {
     package static func deviceNotFound(_ id: String) -> EngineError { .init(code: Code.deviceNotFound, message: "no such device", target: id) }
     package static func deviceBusy(_ id: String) -> EngineError { .init(code: Code.deviceBusy, message: "device already has a capture", target: id) }
     package static func deviceStarting(_ id: String) -> EngineError { .init(code: Code.deviceBusy, message: "a capture is starting on it; try again", target: id) }
-    package static func deviceHeldByOtherProgram(_ id: String) -> EngineError { .init(code: Code.deviceBusy, message: "another program has the device (rtl_tcp, SDR++, GQRX, hackrf tools?); quit it and retry", target: id) }
+    /// A radio nothing can open because a process holds its USB interface: `radio` is the
+    /// descriptor's model and `holder` who has it, when the IORegistry says (`USBHolder.heldMessage`).
+    package static func deviceHeldByOtherProgram(_ id: String, radio: String = "", holder: USBHolder? = nil) -> EngineError {
+        .init(code: Code.deviceBusy, message: USBHolder.heldMessage(radio: radio, holder: holder), target: id)
+    }
     package static func deviceSweeping(_ id: String) -> EngineError { .init(code: Code.deviceSweeping, message: "a scan is sweeping this radio; it is free again when the scan ends", target: id) }
     package static func deviceDetached(_ id: String) -> EngineError { .init(code: Code.deviceDetached, message: "device is disconnected", target: id) }
     package static func deviceIO(_ msg: String, target: String = "") -> EngineError { .init(code: Code.deviceIO, message: msg, target: target) }

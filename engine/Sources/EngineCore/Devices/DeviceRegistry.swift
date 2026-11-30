@@ -89,6 +89,9 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
     /// Whether the registry looks for USB dongles at all. Off, it hosts only what is attached to
     /// it (file devices, rtl_tcp servers): a daemon that must see nothing but its test radios.
     package let enumerateHardware: Bool
+    /// Who holds a radio's USB interface, by serial and driver (`USBHolder.lookup`); asked each
+    /// time a probe or an open finds the radio held. Tests inject their own.
+    private let holderLookup: @Sendable (_ serial: String, _ driver: String) -> USBHolder?
 
     private let hub = DeviceEventHub()
     /// Every write bumps `tableGeneration`, which is how `poll` knows the table it diffed against
@@ -127,10 +130,14 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
     ///   - pollIntervalMs: hot-plug enumeration period (docs: 1 s while idle).
     ///   - enumerateHardware: false never runs the enumeration loop and makes `poll` skip the USB
     ///     pass; the machine's radios stay invisible to this daemon and are never opened.
-    package init(persistPath: String? = nil, pollIntervalMs: Int = 1000, enumerateHardware: Bool = true) {
+    ///   - holderLookup: names who holds a radio that is held; nil asks the IORegistry when
+    ///     hardware is enumerated and nobody otherwise, so a hermetic daemon never looks.
+    package init(persistPath: String? = nil, pollIntervalMs: Int = 1000, enumerateHardware: Bool = true,
+                 holderLookup: (@Sendable (_ serial: String, _ driver: String) -> USBHolder?)? = nil) {
         self.persistPath = persistPath
         self.pollIntervalMs = max(10, pollIntervalMs)
         self.enumerateHardware = enumerateHardware
+        self.holderLookup = holderLookup ?? (enumerateHardware ? { USBHolder.lookup(serial: $0, driver: $1) } : { _, _ in nil })
         if let p = persistPath, let data = FileManager.default.contents(atPath: p),
            let map = try? JSONDecoder().decode(DeviceIDMap.self, from: data) {
             idMap = map
@@ -326,6 +333,7 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
         d.id = id
         d.state = state
         d.features["held_externally"] = nil
+        Self.clearHolder(&d)
         if let collided = entry.descriptor.features["serial_collision"] { d.features["serial_collision"] = collided }
         guard d != entry.descriptor || releasingHold else { return entry.descriptor }
         if releasingHold {
@@ -390,6 +398,7 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
         var d = entry.descriptor
         d.state = .notAnswering
         d.features["held_externally"] = nil
+        Self.clearHolder(&d)
         d.stateDetail = Self.notAnsweringDetail(d)
         entry.descriptor = d
         entry.heldExternally = false
@@ -599,6 +608,7 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
         var d = entry.descriptor
         d.state = .inUse
         d.features["held_externally"] = .flag(true)
+        nameHolder(&d, was: entry.descriptor)
         let changed = d != entry.descriptor
         entry.descriptor = d
         entries[id] = entry
@@ -752,6 +762,7 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
                     d.state = .inUse
                     d.features["serial_collision"] = .flag(collided)
                     d.features["held_externally"] = .flag(true)
+                    nameHolder(&d, was: entry.descriptor)
                     if probe.index != entry.rtlIndex { rtl.setIndex(probe.index); entry.rtlIndex = probe.index }
                     let changed = d != entry.descriptor
                     entry.descriptor = d
@@ -779,10 +790,13 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
                 var d = ours ? entry.descriptor : rtl.descriptor
                 d.features["serial_collision"] = .flag(collided)
                 if entry.heldExternally {
+                    // Not probed this pass (inside its backoff): the holder last seen stands.
                     d.state = .inUse
                     d.features["held_externally"] = .flag(true)
+                    Self.keepHolder(&d, from: entry.descriptor)
                 } else {
                     d.features["held_externally"] = nil
+                    Self.clearHolder(&d)
                 }
                 if ours {
                     // The descriptor is the capture's, so nothing is published, but the index still
@@ -815,6 +829,7 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
                     device.setState(.inUse)
                     d.state = .inUse
                     d.features["held_externally"] = .flag(true)
+                    nameHolder(&d, was: nil)
                     entry.descriptor = d
                     logProbeFailure(d, call: "rtlsdr_open", rc: rc, first: true, nextMs: delay)
                 }
@@ -873,11 +888,12 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
                     descriptor.state = .inUse
                     descriptor.features["serial_collision"] = .flag(collided)
                     descriptor.features["held_externally"] = .flag(true)
+                    nameHolder(&descriptor, was: entry.descriptor)
                     let changed = descriptor != entry.descriptor
                     entry.descriptor = descriptor
                     entries[id] = entry
                     if changed { publish(.changed(descriptor)) }
-                    logProbeFailure(descriptor, call: "hackrf_device_list_open", rc: rc,
+                    logProbeFailure(descriptor, call: probe.openErrorCall, rc: rc,
                                     first: first, nextMs: delay)
                     continue
                 }
@@ -892,10 +908,13 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
                 var descriptor = hackrf.descriptor
                 descriptor.features["serial_collision"] = .flag(collided)
                 if entry.heldExternally {
+                    // Not probed this pass (inside its backoff): the holder last seen stands.
                     descriptor.state = .inUse
                     descriptor.features["held_externally"] = .flag(true)
+                    Self.keepHolder(&descriptor, from: entry.descriptor)
                 } else {
                     descriptor.features["held_externally"] = nil
+                    Self.clearHolder(&descriptor)
                 }
                 if descriptor != entry.descriptor {
                     entry.descriptor = descriptor
@@ -918,8 +937,9 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
                     device.setState(.inUse)
                     descriptor.state = .inUse
                     descriptor.features["held_externally"] = .flag(true)
+                    nameHolder(&descriptor, was: nil)
                     entry.descriptor = descriptor
-                    logProbeFailure(descriptor, call: "hackrf_device_list_open", rc: rc,
+                    logProbeFailure(descriptor, call: probe.openErrorCall, rc: rc,
                                     first: true, nextMs: delay)
                 }
                 entries[id] = entry
@@ -929,10 +949,47 @@ package actor DefaultDeviceRegistry: DeviceRegistry {
     }
 
     private func logProbeFailure(_ d: DeviceDescriptor, call: String, rc: Int32, first: Bool, nextMs: Int) {
-        if first {
-            DefaultDeviceRegistry.logger.info("radio \(d.serial) (\(d.model)) could not be opened (\(call) rc \(rc)): another program holds it; reported IN_USE, re-checking in \(nextMs / 1000) s (backoff up to \(DefaultDeviceRegistry.probeBackoffMaxMs / 1000) s)")
+        let holder = USBHolder(features: d.features)
+        let who: String
+        if let holder, holder.pid == getpid() {
+            who = "this daemon's own stale handle"
+        } else if let holder {
+            who = "\(holder.name) (pid \(holder.pid))"
         } else {
-            DefaultDeviceRegistry.logger.debug("radio \(d.serial) still held by another program (\(call) rc \(rc)); next check in \(nextMs / 1000) s")
+            who = "another program"
         }
+        if first {
+            DefaultDeviceRegistry.logger.info("radio \(d.serial) (\(d.model)) could not be opened (\(call) rc \(rc)): \(who) holds it; reported IN_USE, re-checking in \(nextMs / 1000) s (backoff up to \(DefaultDeviceRegistry.probeBackoffMaxMs / 1000) s)")
+        } else {
+            DefaultDeviceRegistry.logger.debug("radio \(d.serial) still held by \(who) (\(call) rc \(rc)); next check in \(nextMs / 1000) s")
+        }
+    }
+
+    // MARK: Who holds a radio
+
+    /// Names who holds a radio another process has, in `held_by` and `held_by_pid`, asked afresh on
+    /// every failed open because the holder can change; both go when nobody is named. The
+    /// daemon's own pid is a stale handle (a failed claim libusb never let go of): the radio stays
+    /// IN_USE, since nothing can open it, and the log says so once, when it is first seen.
+    private func nameHolder(_ d: inout DeviceDescriptor, was previous: DeviceDescriptor?) {
+        let holder = holderLookup(d.serial, d.driver)
+        d.features[USBHolder.nameFeature] = holder.map { .text($0.name) }
+        d.features[USBHolder.pidFeature] = holder.map { .integer(Int64($0.pid)) }
+        let own = getpid()
+        if holder?.pid == own, previous.flatMap({ USBHolder(features: $0.features) })?.pid != own {
+            DefaultDeviceRegistry.logger.warning(
+                "radio \(d.serial) (\(d.model)): the daemon itself (pid \(own)) holds a stale handle on it, so nothing can open it; restarting the daemon or replugging the radio clears it")
+        }
+    }
+
+    /// Carries the holder named on the last failed open into a descriptor rebuilt without a probe.
+    private static func keepHolder(_ d: inout DeviceDescriptor, from previous: DeviceDescriptor) {
+        d.features[USBHolder.nameFeature] = previous.features[USBHolder.nameFeature]
+        d.features[USBHolder.pidFeature] = previous.features[USBHolder.pidFeature]
+    }
+
+    private static func clearHolder(_ d: inout DeviceDescriptor) {
+        d.features[USBHolder.nameFeature] = nil
+        d.features[USBHolder.pidFeature] = nil
     }
 }

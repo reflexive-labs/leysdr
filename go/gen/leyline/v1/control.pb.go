@@ -661,7 +661,10 @@ type DeviceDescriptor struct {
 	// Well-known keys include "bias_tee", "direct_sampling", "tx_capable", "full_duplex"
 	// (half-duplex TX devices like HackRF suspend capture to emit), "tuner", "serial_collision"
 	// (two dongles share a serial) and "held_externally" (another program has the device; state is
-	// IN_USE until it is released).
+	// IN_USE until it is released). Beside "held_externally", when the daemon can name the process
+	// holding the device's USB interface (macOS): "held_by" (text, its process name, e.g. "SDR++")
+	// and "held_by_pid" (integer, its pid). A "held_by_pid" equal to DaemonInfo.pid is the daemon's
+	// own stale handle: nothing can open the device until the daemon restarts or it is replugged.
 	Features map[string]*FeatureValue `protobuf:"bytes,12,rep,name=features,proto3" json:"features,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Why the device is in its state and what to do about it, in a sentence for a
 	// person; set for NOT_ANSWERING ("NESDR SMArt v5 is not answering: unplug it
