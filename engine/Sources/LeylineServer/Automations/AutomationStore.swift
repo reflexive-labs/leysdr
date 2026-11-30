@@ -70,6 +70,8 @@ actor AutomationStore {
     static let keptEvents = 20
     static let maxNoteCharacters = 4000
     static let maxNameCharacters = 100
+    /// How many recordings an automation lists, the newest kept (`recording_ids`).
+    static let maxRecordingIDs = 200
     /// How long an ended automation stays listed.
     static let keptEndedNs: Int64 = 7 * 86_400 * 1_000_000_000
     /// A firing this much after it was due says it was late (the daemon was not running).
@@ -89,6 +91,9 @@ actor AutomationStore {
     /// Conversations a wake is on its way to: one at a time each, across the suspension.
     private var delivering: Set<String> = []
     private var ticker: Task<Void, Never>?
+    /// The recordings each automation was running when the last daemon went, read at `load()`: the
+    /// ones its restart repair kept are listed at `start()`.
+    private var runningAtLoad: [String: [String]] = [:]
     private let log = Logger(label: "leyline.automations")
 
     init(path: String, timing: Timing = Timing(), wake: @escaping Waker, lookup: @escaping ConversationLookup,
@@ -124,6 +129,9 @@ actor AutomationStore {
             return
         }
         for var automation in kept.automations where !automation.automationID.isEmpty {
+            if !automation.radio.recordJobIds.isEmpty {
+                runningAtLoad[automation.automationID] = automation.radio.recordJobIds
+            }
             // The radio it held was the last daemon's; `start()` holds it again.
             automation.clearRadio()
             automations[automation.automationID] = automation
@@ -139,6 +147,14 @@ actor AutomationStore {
     /// its range again after a restart, and starts the tick, unless the timing has none.
     func start() async {
         if let runtime {
+            // A recording the last daemon was making when it went ends there, and the restart
+            // repair keeps it if it heard anything.
+            for (id, jobs) in runningAtLoad.sorted(by: { $0.key < $1.key }) {
+                for job in jobs where await runtime.isKeptRecording(job) {
+                    await recordingKept(id, jobID: job)
+                }
+            }
+            runningAtLoad = [:]
             for automation in list().reversed() where automation.state == .automationActive && Self.isRadio(automation.when) {
                 await runtime.arm(automation)
             }
@@ -326,6 +342,20 @@ actor AutomationStore {
         await carryOut(id, firing, now: now)
         await commit(id, by: .daemon)
         if automations[id]?.hasPendingWake == true { await deliverPending(to: automation.conversationID) }
+    }
+
+    /// Hears that a recording the automation's record action made was kept, and lists it, newest
+    /// last and at most `maxRecordingIDs`. An automation that has ended since still lists it.
+    func recordingKept(_ id: String, jobID: String) async {
+        guard var automation = automations[id] else { return }
+        let uri = "ley://recordings/\(jobID)"
+        guard !automation.recordingIds.contains(uri) else { return }
+        automation.recordingIds.append(uri)
+        if automation.recordingIds.count > Self.maxRecordingIDs {
+            automation.recordingIds.removeFirst(automation.recordingIds.count - Self.maxRecordingIDs)
+        }
+        automations[id] = automation
+        await commit(id, by: .daemon)
     }
 
     /// Hears what a carrier automation's radio is doing, and publishes it with the automation.

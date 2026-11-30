@@ -4,13 +4,15 @@
 // (docs/plans/automation.md, AU-3): a carrier automation holding a monitor and its listen, record
 // and note; listen moving the owner's channel; yielding to a person's tune and going back; holding
 // the range again after a restart; the firing limit; a radio wake reaching the worker; the record
-// and job triggers; and the refusals at create. CarrierFoldTests has the fold.
+// and job triggers; the recordings it kept; and the refusals at create. CarrierFoldTests has the
+// fold, and AutomationShareTests the sharing.
 
 import EngineCore
 import Foundation
 import GRPCCore
 @testable import LeylineServer
 import LeylineProto
+import SwiftProtobuf
 import XCTest
 
 final class AutomationRadioTests: XCTestCase {
@@ -181,6 +183,50 @@ final class AutomationRadioTests: XCTestCase {
             let now = try await self.state(c)
             XCTAssertEqual(now.channels.first { $0.channelID == mine.channelID }?.offsetHz, 400_000)
             XCTAssertTrue(now.channels.filter { $0.owner.clientID == made.automationID }.isEmpty)
+        }
+    }
+
+    // MARK: The recordings it kept
+
+    /// A recording the record action kept is listed on the automation, and stays listed after the
+    /// automation ends; one it was running when the daemon went is listed at the next start when
+    /// the restart repair kept it, and one with nothing on disk is not.
+    func testListsTheRecordingsItKept() async throws {
+        let dir = try makeTempDir("automation-recordings")
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let id = LockedValue("")
+        let kept = LockedValue("")
+        try await withDaemon(dir: dir, automationRadioTiming: radioTiming()) { c in
+            _ = try await self.attach(c)
+            let made = try await c.automations.createAutomation(self.carrier([Self.record]), metadata: testMetadata)
+            id.value = made.automationID
+            let listed = try await self.automation(c, made.automationID, within: 30) { !$0.recordingIds.isEmpty }
+            let uri = try XCTUnwrap(listed.recordingIds.first)
+            XCTAssertTrue(uri.hasPrefix("ley://recordings/job_"), uri)
+            kept.value = String(uri.dropFirst("ley://recordings/".count))
+            let manifest = await c.daemon.jobs.recordings.manifest(jobID: kept.value)
+            XCTAssertNotNil(manifest, "a listed recording is on disk")
+            let cancelled = try await c.automations.cancelAutomation(.with { $0.automationID = made.automationID }, metadata: testMetadata)
+            XCTAssertTrue(cancelled.recordingIds.contains(uri), "an ended automation keeps its list")
+        }
+
+        // As the last daemon would have left it going down mid-recording: the kept recording and
+        // one that heard nothing (no directory) running, and nothing listed yet.
+        let path = dir + "/store/automations.json"
+        var options = JSONDecodingOptions()
+        options.ignoreUnknownFields = true
+        var file = try Leyline_V1_ListAutomationsResponse(jsonUTF8Bytes: try Data(contentsOf: URL(fileURLWithPath: path)), options: options)
+        let i = try XCTUnwrap(file.automations.firstIndex { $0.automationID == id.value })
+        file.automations[i].state = .automationActive
+        file.automations[i].clearEnded()
+        file.automations[i].recordingIds = []
+        file.automations[i].radio.recordJobIds = [kept.value, JobID().string]
+        try file.jsonUTF8Data().write(to: URL(fileURLWithPath: path))
+
+        try await withDaemon(dir: dir, automationRadioTiming: radioTiming()) { c in
+            let again = try await c.automations.getAutomation(.with { $0.automationID = id.value }, metadata: testMetadata)
+            XCTAssertEqual(again.recordingIds, ["ley://recordings/\(kept.value)"])
+            _ = try await c.automations.cancelAutomation(.with { $0.automationID = id.value }, metadata: testMetadata)
         }
     }
 

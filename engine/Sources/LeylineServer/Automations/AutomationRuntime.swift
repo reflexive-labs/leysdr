@@ -566,10 +566,31 @@ actor AutomationRuntime {
             let job = try await jobs.startRecord(config: config, by: Self.identity(entry.automation))
             guard let jobID = JobID(string: job.jobID) else { return "did not record: the job has no id" }
             armed[id]?.records[carrier.id] = jobID
+            // Not one of the automation's tasks: a cancel ends the recording, and what it kept is
+            // still the automation's to list.
+            Task { [weak self] in await self?.listWhenKept(id, jobID) }
             return "recording \(job.jobID)"
         } catch {
             return "did not record: \((error as? EngineError)?.message ?? "\(error)")"
         }
+    }
+
+    /// How often a recording's end is looked for.
+    static let recordingPoll: Duration = .milliseconds(250)
+
+    /// Waits for a recording the automation started to end, and lists it on the automation
+    /// (`recording_ids`) when it was kept: one that heard nothing is gone before its job ends.
+    private func listWhenKept(_ id: String, _ job: JobID) async {
+        while await jobs.jobIsLive(job) {
+            try? await Task.sleep(for: Self.recordingPoll)
+        }
+        guard await isKeptRecording(job.string) else { return }
+        await store?.recordingKept(id, jobID: job.string)
+    }
+
+    /// Whether a recording of this job is on disk.
+    func isKeptRecording(_ jobID: String) async -> Bool {
+        await jobs.recordings.manifest(jobID: jobID) != nil
     }
 
     // MARK: The note's template
