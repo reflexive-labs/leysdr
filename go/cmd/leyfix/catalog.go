@@ -503,7 +503,32 @@ var defaultFixtures = []fixture{
 		// and asserted by the detector's own tests.
 		expect: func(float64) []iqfile.Expect { return nil },
 	},
+	{
+		// A carrier that comes and goes where a monitor can see it: scan_band's centre, the NFM
+		// carrier at +400 kHz, keyed twice with 2.5 s of floor between (looped, the gap from the
+		// end back to the start is 2.5 s too). A carrier automation's down edge waits 2 s with no
+		// sighting, so each transmission is one up and one down (docs/plans/automation.md, AU-3).
+		// `ley monitor 146.24M..146.9M` parks a capture on 146.0 MHz, this file's tuning point.
+		name: "band_keyed", centerHz: 146_000_000,
+		description:    "NFM 1 kHz tone at +400 kHz keyed for 2.0 s and 1.0 s with 2.5 s of floor between, -20 dBFS over a -60 dBFS floor",
+		metadata:       map[string]string{"mode": "NFM", "frequency_hz": hz(146_400_000)},
+		fixedDurationS: bandKeyedDurationS,
+		build: func(rate float64) []source {
+			return []source{&keyed{
+				rate:     rate,
+				segments: bandKeyedSegments,
+				inner:    &fmTone{rate: rate, carrierHz: 400_000, toneHz: 1000, devHz: 2500, dbfs: signalDBFS},
+			}}
+		},
+		// Like scan_band, a spectrum fixture: the sidecar has no words for expected detections.
+		expect: func(float64) []iqfile.Expect { return nil },
+	},
 }
+
+// The keying of band_keyed, and its length.
+var bandKeyedSegments = []keySegment{{1.0, 3.0}, {5.5, 6.5}}
+
+const bandKeyedDurationS = 8.0
 
 // fits reports whether the fixture lies inside the usable band
 // (|offset| + bw/2 < 0.45·rate) at rate. Both the expected channels and the

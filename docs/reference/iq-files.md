@@ -97,6 +97,7 @@ and the channelizer's NCO are exercised.
 | `nfm_dcs_inverted` | NFM voice plus DCS 023 sent inverted | detect DCS 047, not inverted: the same bit stream |
 | `nfm_dcs_754` | NFM voice plus DCS 754 normal | detect DCS 754, not 076 or 203 |
 | `nfm_keyed` | the `nfm_tone` carrier keyed for 1.0 s, 0.5 s and 2.0 s with 3.0 s of floor between and 1.0 s before the first | a gated recording: `record.segments` states the three transmissions. Always generated at its own length (10.5 s) whatever `--duration` says, because the timing is what the fixture tests: the 3 s gaps are outside the recorder's default 500 ms hang and inside a 5 s one, so one file tests both rules |
+| `band_keyed` | an NFM 1 kHz tone at +400 kHz of 146.0 MHz, keyed for 2.0 s and 1.0 s with 2.5 s of floor between, and 2.5 s again from the end round to the start | a carrier automation's up and down edges: the carrier sits where `ley monitor 146.24M..146.9M` sees it, and each gap is longer than the 2 s a carrier waits before it is down. No `expect` entries, as `scan_band`. Always 8 s long |
 
 ### The sub-audible set
 
