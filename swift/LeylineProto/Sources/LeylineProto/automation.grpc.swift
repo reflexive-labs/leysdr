@@ -6,7 +6,9 @@
 /// across a restart; it is the daemon's, not its creator's, and lives until it reaches a limit or a
 /// client cancels it. One thing a `then` can do is wake the assistant: start a turn in a
 /// conversation with the note the assistant wrote for itself and what happened
-/// (docs/plans/automation.md, AU-2).
+/// (docs/plans/automation.md, AU-2). A `when` on the radio (a carrier, a decoded record, a job)
+/// fires as it happens rather than on a tick; a carrier `when` holds a monitor on its range for as
+/// long as it is active, and yields the radio to a person who tunes it elsewhere (AU-3).
 ///
 /// Limits are counts and times, never money (docs/design/ai.md, "Deliberately not": prices, cost
 /// estimates and budgets): every automation expires and has a most number of firings, and one that
@@ -128,8 +130,9 @@ extension Leyline_V1_Automations {
         /// > Source IDL Documentation:
         /// >
         /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-        /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-        /// > conversation or one that already holds 8 active automations.
+        /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+        /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+        /// > active automations.
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Leyline_V1_CreateAutomationRequest` messages.
@@ -213,8 +216,9 @@ extension Leyline_V1_Automations {
         /// > Source IDL Documentation:
         /// >
         /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-        /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-        /// > conversation or one that already holds 8 active automations.
+        /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+        /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+        /// > active automations.
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Leyline_V1_CreateAutomationRequest` message.
@@ -296,8 +300,9 @@ extension Leyline_V1_Automations {
         /// > Source IDL Documentation:
         /// >
         /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-        /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-        /// > conversation or one that already holds 8 active automations.
+        /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+        /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+        /// > active automations.
         ///
         /// - Parameters:
         ///   - request: A `Leyline_V1_CreateAutomationRequest` message.
@@ -538,8 +543,9 @@ extension Leyline_V1_Automations {
         /// > Source IDL Documentation:
         /// >
         /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-        /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-        /// > conversation or one that already holds 8 active automations.
+        /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+        /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+        /// > active automations.
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Leyline_V1_CreateAutomationRequest` message.
@@ -651,8 +657,9 @@ extension Leyline_V1_Automations {
         /// > Source IDL Documentation:
         /// >
         /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-        /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-        /// > conversation or one that already holds 8 active automations.
+        /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+        /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+        /// > active automations.
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Leyline_V1_CreateAutomationRequest` message.
@@ -791,8 +798,9 @@ extension Leyline_V1_Automations.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-    /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-    /// > conversation or one that already holds 8 active automations.
+    /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+    /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+    /// > active automations.
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Leyline_V1_CreateAutomationRequest` message.
@@ -910,8 +918,9 @@ extension Leyline_V1_Automations.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-    /// > minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-    /// > conversation or one that already holds 8 active automations.
+    /// > minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+    /// > conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+    /// > active automations.
     ///
     /// - Parameters:
     ///   - message: request message to send.

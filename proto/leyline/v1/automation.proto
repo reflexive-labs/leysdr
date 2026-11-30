@@ -6,7 +6,9 @@
 // across a restart; it is the daemon's, not its creator's, and lives until it reaches a limit or a
 // client cancels it. One thing a `then` can do is wake the assistant: start a turn in a
 // conversation with the note the assistant wrote for itself and what happened
-// (docs/plans/automation.md, AU-2).
+// (docs/plans/automation.md, AU-2). A `when` on the radio (a carrier, a decoded record, a job)
+// fires as it happens rather than on a tick; a carrier `when` holds a monitor on its range for as
+// long as it is active, and yields the radio to a person who tunes it elsewhere (AU-3).
 //
 // Limits are counts and times, never money (docs/design/ai.md, "Deliberately not": prices, cost
 // estimates and budgets): every automation expires and has a most number of firings, and one that
@@ -16,6 +18,8 @@ package leyline.v1;
 
 option go_package = "github.com/reflexive-labs/leysdr/go/gen/leyline/v1;leylinev1";
 import "leyline/v1/common.proto";
+import "leyline/v1/decode.proto";
+import "leyline/v1/jobs.proto";
 
 // One automation, whole on every event and every reply.
 message Automation {
@@ -41,6 +45,9 @@ message Automation {
   // Set while a wake waits for its conversation to be idle (a turn running, a question asked):
   // what it will carry. One per automation; later firings fold into it.
   PendingWake pending_wake = 16;
+  // For a carrier `when`: the radio it holds or waits for, the carriers up now and what listen
+  // and record are doing. Unset for every other `when`, and once the automation has ended.
+  AutomationRadio radio = 17;
 }
 
 enum AutomationState {
@@ -50,12 +57,66 @@ enum AutomationState {
   AUTOMATION_CANCELLED = 3;            // a client cancelled it, or its conversation went; `ended` says which
 }
 
-// What the automation waits for. Only a schedule today; the radio's events (a carrier coming up
-// or going down, a decoded record, a job ending) are AU-3's and arrive as further members.
+// What the automation waits for: the clock, or something on the radio.
 message AutomationTrigger {
   oneof kind {
     Schedule schedule = 1;
+    CarrierTrigger carrier = 2;
+    RecordTrigger record = 3;
+    JobTrigger job = 4;
   }
+}
+
+// A carrier coming up or going down in a range. The daemon holds a monitor on the range (the
+// detector `ley monitor` uses) and folds its detections into carriers by `ley monitor`'s rules: a
+// carrier is up once its peak SNR has reached min_snr_db, it has been seen for min_hold_ms, and it
+// is not the skirt of a carrier 25 dB stronger one channel over; it is down after hang_ms with no
+// sighting. Each carrier fires once per up edge. The range must fit one capture, as a monitor's
+// must; a wider one is refused at create with the monitor's words.
+message CarrierTrigger {
+  FrequencyRange range = 1;
+  double min_snr_db = 2;               // 0 = 8 dB, ley monitor's default
+  uint32 min_hold_ms = 3;              // 0 = up at the first sighting that clears min_snr_db
+  uint32 hang_ms = 4;                  // down after this long with no sighting; 0 = 2000
+  repeated FrequencyRange exclude = 5; // a carrier centred in one of these never fires
+  CarrierEdge edge = 6;                // UNSPECIFIED = UP
+  string device_id = 7;                // which radio; empty = the daemon picks
+  // What the band plan says about the range, as the client that made the automation read it: the
+  // daemon keeps no band plan. `mode` is what listen and record demodulate (unset = NFM); `band`
+  // and `channels` are the names a note and a wake print for a carrier.
+  DemodMode mode = 8;
+  string band = 9;                     // "GMRS"
+  repeated PlanChannel channels = 10;
+}
+
+enum CarrierEdge {
+  CARRIER_EDGE_UNSPECIFIED = 0;        // UP
+  CARRIER_EDGE_UP = 1;
+  CARRIER_EDGE_DOWN = 2;
+  // Fires at the up edge; the down edge of the same carrier is told to the note and the wake as
+  // well, and is not another firing.
+  CARRIER_EDGE_BOTH = 3;
+}
+
+// One channel of the band plan, by the word every table prints for it ("ch18", "wx3").
+message PlanChannel {
+  string name = 1;
+  uint64 hz = 2;
+}
+
+// A decoded record matching a predicate, as `ley watch` filters: one decode job's records, or any
+// job's of one protocol.
+message RecordTrigger {
+  string job_id = 1;                   // one decode job; or
+  string protocol = 2;                 // every decode job of this protocol (the manifest's name)
+  Predicate predicate = 3;             // unset matches every record
+}
+
+// A job reaching a state: one job, or every job of one kind. Fires once per job per state.
+message JobTrigger {
+  string job_id = 1;                   // one job; or
+  string kind = 2;                     // every job of this kind: "scan", "decode", "record", "monitor"
+  repeated JobState states = 3;        // empty = COMPLETED, CANCELLED and FAILED
 }
 
 // When a schedule fires. No cron strings: three kinds cover what was asked for.
@@ -67,11 +128,57 @@ message Schedule {
   }
 }
 
-// One thing the daemon does when the `when` fires. Only wake today; listen, record, note and
-// notify are AU-3's and arrive as further members.
+// One thing the daemon does when the `when` fires. listen and record act on a carrier, so they
+// need a carrier `when` whose edge is UP or BOTH.
 message AutomationAction {
   oneof kind {
     WakeAction wake = 1;
+    ListenAction listen = 2;
+    RecordAction record = 3;
+    NoteAction note = 4;
+    NotifyAction notify = 5;
+  }
+}
+
+// Put the owner's listening channel on the carrier, inside the capture the automation holds, in
+// the trigger's mode. The owner is whoever started the automation's conversation, else the client
+// that made it; when the owner has no channel on that capture, the automation keeps one of its own
+// there, playing on the daemon's speakers, until it ends.
+message ListenAction {
+  ListenPolicy policy = 1;
+}
+
+enum ListenPolicy {
+  LISTEN_POLICY_UNSPECIFIED = 0;       // FIRST_HOLDS
+  // The first carrier up holds the channel until it goes down; then the strongest one still up.
+  LISTEN_FIRST_HOLDS = 1;
+  // A carrier that comes up stronger than the one listened to takes the channel.
+  LISTEN_STRONGEST = 2;
+}
+
+// Record the carrier: a squelch-gated record job on its frequency, in the trigger's mode, that
+// ends hang_ms after the carrier's down edge. A recording that heard nothing is discarded as any
+// is. An automation runs at most 3 recordings at once; a carrier beyond that is not recorded and
+// the firing says so.
+message RecordAction {
+  uint32 hang_ms = 1;                  // after the down edge; 0 = 500
+}
+
+// Append one line to a note (ley://notes/<name>), from a template over the event's fields:
+// {time} {date} {frequency} {mhz} {band} {channel} {snr} {held} {on_air} {edge} {automation}
+// {record} {job} {state} {event}; an unknown field is left as written. Empty template = {time}
+// {event}.
+message NoteAction {
+  string name = 1;                     // the note's file name, as Notes.AppendNote takes it
+  string template = 2;                 // at most 1000 characters, one line
+}
+
+// Tell somebody outside: a macOS notification on the daemon's machine, or a webhook POST of the
+// automation event as proto3 JSON. No shell hook: that is for a person to set up with ley watch.
+message NotifyAction {
+  oneof target {
+    bool macos_notification = 1;
+    string webhook = 2;                // an http(s) URL
   }
 }
 
@@ -116,12 +223,53 @@ message PendingWake {
 message AutomationEvent {
   int64 at_ns = 1;                     // CLOCK_REALTIME
   string text = 2;                     // in words: "the schedule fired (every 1 h)"
+  // For a carrier `when`: the carrier and which edge.
+  AutomationCarrier carrier = 3;
+  CarrierEdge edge = 4;
+  string record_id = 5;                // for a record `when`: the record that matched
+  string job_id = 6;                   // for a job `when`: the job; for a record `when`: its decode job
+}
+
+// A carrier the automation's fold holds: up, or just gone down.
+message AutomationCarrier {
+  uint64 center_hz = 1;                // the strongest reading's centre
+  uint32 bandwidth_hz = 2;
+  double peak_snr_db = 3;
+  int64 first_seen_ns = 4;             // CLOCK_REALTIME
+  int64 last_seen_ns = 5;              // CLOCK_REALTIME
+  // The detector's looks over looks_possible, ley monitor's ON AIR: the share of the monitor's
+  // rows up to its last sighting that saw it.
+  double on_air = 6;
+  string channel = 7;                  // the plan channel on it (CarrierTrigger.channels), or empty
+}
+
+// How a carrier automation holds the radio.
+message AutomationRadio {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    HOLDING = 1;                       // its monitor is on the range
+    // Not on the range: a person tuned the radio elsewhere, no radio is free, or the radio went;
+    // `detail` says which and when it tries again.
+    WAITING = 2;
+  }
+  State state = 1;
+  // In words: "watching 462.550 to 467.725 MHz on NESDR SMArt v5", "waiting for the radio: the
+  // app tuned NESDR SMArt v5 to 146.520 MHz; it goes back once nobody is using the radio".
+  string detail = 2;
+  int64 since_ns = 3;                  // CLOCK_REALTIME, when the state last changed
+  string monitor_job_id = 4;           // the MONITOR job that holds the range
+  string capture_id = 5;               // empty while it has no capture
+  repeated AutomationCarrier carriers = 6; // up now
+  string listen_channel_id = 7;        // the channel listen tuned last, while it still exists
+  uint64 listen_hz = 8;                // the carrier it is on; 0 when listen holds none
+  repeated string record_job_ids = 9;  // the recordings it is running now
 }
 
 // Empty limits take the defaults: 24 hours and 100 firings. lasts_ms is at most 7 days.
 message CreateAutomationRequest {
   string name = 1;
-  string conversation_id = 2;          // required while wake is the only action
+  // Required with a wake. Without one it is optional, and names whose listening channel listen moves.
+  string conversation_id = 2;
   AutomationTrigger when = 3;
   repeated AutomationAction then = 4;
   int64 lasts_ms = 5;                  // 0 = 24 h; at most 7 days
@@ -135,8 +283,9 @@ message ListAutomationsResponse { repeated Automation automations = 1; }
 // carries.
 service Automations {
   // INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-  // minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-  // conversation or one that already holds 8 active automations.
+  // minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+  // conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+  // active automations.
   rpc CreateAutomation(CreateAutomationRequest) returns (Automation);
   // Every automation the daemon keeps, active ones and those that ended in the last 7 days,
   // newest first.
