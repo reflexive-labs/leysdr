@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -145,7 +146,8 @@ func (srv *mcpServer) automationTrigger(ctx context.Context, w automationWhenArg
 		return nil, nil, err
 	}
 	sched, schedKinds, schedErr := automationSchedule(w, now)
-	switch kinds := append(schedKinds, radioKinds...); {
+	kinds := slices.Concat(schedKinds, radioKinds)
+	switch {
 	case len(kinds) == 0:
 		return nil, nil, errors.New("when needs one of at, in_minutes, every_minutes or daily_at (a schedule), or carrier, record or job (the radio)")
 	case len(kinds) > 1:
