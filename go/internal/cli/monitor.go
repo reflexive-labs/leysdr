@@ -227,6 +227,49 @@ const monitorDrain = 250 * time.Millisecond
 // runMonitor starts the watch, folds the detections on the telemetry plane into a transmission
 // log, and prints it when the watch ends (the duration elapsed, or the user hit Ctrl-C).
 func runMonitor(ctx context.Context, s *verbSession, o monitorOptions) error {
+	var announce func(now float64, c *monitorCarrier)
+	if !s.app.JSON {
+		// The live feed is stderr, so stdout stays the report a pipe reads.
+		announce = func(now float64, c *monitorCarrier) { fmt.Fprintln(s.app.Stderr, liveLine(s.app.ErrStyle, o, now, c)) }
+	}
+	started := func(*leylinev1.Job) error {
+		if o.forDur > 0 {
+			s.say("watching %s to %s for %s\n", units.FormatFrequency(o.minHz), units.FormatFrequency(o.maxHz), forPhrase(o.forDur))
+		} else {
+			s.say("watching %s to %s until you stop it (Ctrl-C)\n", units.FormatFrequency(o.minHz), units.FormatFrequency(o.maxHz))
+		}
+		return nil
+	}
+	w, err := watchBand(ctx, s, o, announce, started)
+	if err != nil {
+		return err
+	}
+	if w.job.State == leylinev1.JobState_FAILED {
+		return &ExitError{Code: 1, Message: monitorFailure(w.job, s.app.ErrStyle, o.parts)}
+	}
+	if s.app.JSON {
+		return printMonitorJSON(s.app, o, w.order, w.carriers, w.watched)
+	}
+	printMonitorReport(s.app, o, w.order, w.carriers, w.watched)
+	return nil
+}
+
+// monitorWatch is what one watch heard: the carriers in first-appearance order, how long it
+// watched, and the job as it ended.
+type monitorWatch struct {
+	job         *leylinev1.Job
+	order       []string
+	carriers    map[string]*monitorCarrier
+	watched     time.Duration
+	interrupted bool
+}
+
+// watchBand starts a monitor job and folds the detections on the telemetry plane into carriers
+// until the job ends or ctx is cancelled, which cancels the job. `ley monitor` and the monitor
+// tool share it. announce, when set, is called once for each carrier as it first clears the SNR
+// floor (the live feed); started runs once the job is running and the stream is open, and an
+// error from it ends the watch.
+func watchBand(ctx context.Context, s *verbSession, o monitorOptions, announce func(now float64, c *monitorCarrier), started func(*leylinev1.Job) error) (*monitorWatch, error) {
 	cfg := &leylinev1.MonitorConfig{
 		Range:      &leylinev1.FrequencyRange{MinHz: o.minHz, MaxHz: o.maxHz},
 		DurationMs: o.forDur.Milliseconds(),
@@ -235,7 +278,7 @@ func runMonitor(ctx context.Context, s *verbSession, o monitorOptions) error {
 	}
 	job, err := s.Client.Jobs.StartJob(ctx, &leylinev1.StartJobRequest{Config: &leylinev1.StartJobRequest_Monitor{Monitor: cfg}})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Detections arrive on the telemetry plane (type DETECTION), daemon-wide: a monitor's
 	// detections stream there just like a scan's, and the client folds them into the log.
@@ -245,12 +288,12 @@ func runMonitor(ctx context.Context, s *verbSession, o monitorOptions) error {
 		Types: []leylinev1.TelemetryType{leylinev1.TelemetryType_DETECTION},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if o.forDur > 0 {
-		s.say("watching %s to %s for %s\n", units.FormatFrequency(o.minHz), units.FormatFrequency(o.maxHz), forPhrase(o.forDur))
-	} else {
-		s.say("watching %s to %s until you stop it (Ctrl-C)\n", units.FormatFrequency(o.minHz), units.FormatFrequency(o.maxHz))
+	if started != nil {
+		if err := started(job); err != nil {
+			return nil, err
+		}
 	}
 
 	carriers := map[string]*monitorCarrier{}
@@ -291,10 +334,9 @@ func runMonitor(ctx context.Context, s *verbSession, o monitorOptions) error {
 		// The live feed is running commentary, so it respects the SNR floor, and a carrier that
 		// debuts weak and clears it later is announced then rather than never; the skirt fold
 		// needs the whole run and is applied to the report at the end.
-		if !c.announced && !s.app.JSON && (o.minSNR <= 0 || c.peakSNR >= o.minSNR) {
+		if announce != nil && !c.announced && (o.minSNR <= 0 || c.peakSNR >= o.minSNR) {
 			c.announced, c.announcedHz = true, c.centerHz
-			// The live feed is stderr, so stdout stays the report a pipe reads.
-			fmt.Fprintln(s.app.Stderr, liveLine(s.app.ErrStyle, o, now, c))
+			announce(now, c)
 		}
 	}
 
@@ -318,13 +360,13 @@ follow:
 					interrupted = true
 					break follow
 				}
-				return gerr
+				return nil, gerr
 			}
 			last = j
 		case ev, ok := <-events:
 			if !ok {
 				if e := <-s.EventErrs(); e != nil {
-					return e
+					return nil, e
 				}
 				j, gerr := s.Client.Jobs.GetJob(ctx, &leylinev1.JobRef{JobId: job.JobId})
 				if gerr != nil {
@@ -385,18 +427,11 @@ follow:
 	}
 	tcancel()
 
-	if last.State == leylinev1.JobState_FAILED {
-		return &ExitError{Code: 1, Message: monitorFailure(last, s.app.ErrStyle, o.parts)}
-	}
 	watched := o.forDur
 	if watched == 0 || interrupted {
 		watched = time.Since(start)
 	}
-	if s.app.JSON {
-		return printMonitorJSON(s.app, o, order, carriers, watched)
-	}
-	printMonitorReport(s.app, o, order, carriers, watched)
-	return nil
+	return &monitorWatch{job: last, order: order, carriers: carriers, watched: watched, interrupted: interrupted}, nil
 }
 
 // monitorChannel names the GMRS/preset channel on a frequency, or "-" when none sits there.
@@ -563,7 +598,6 @@ func printMonitorReport(app *App, o monitorOptions, order []string, carriers map
 		fmt.Fprintf(app.Stderr, "nothing heard on %s in %s\n", monitorArg(o), forPhrase(watched))
 		return
 	}
-	rate := monitorRowRate(carriers)
 	ts := tableStyle(app)
 	// The live feed ends where the report begins; a blank line keeps the two
 	// from reading as one block on a terminal that shows both streams.
@@ -573,6 +607,23 @@ func printMonitorReport(app *App, o monitorOptions, order []string, carriers map
 			break
 		}
 	}
+	_, _ = printColumns(app.Stdout, ts, monitorColumns(ts, o, rows, carriers, watched), nil)
+	best := strongestCarrier(rows)
+	fmt.Fprintf(app.Stderr, "%s over %s; strongest %s at %s\n",
+		words.Count(len(rows), "carrier"), forPhrase(watched), carrierLabel(best), snrInk(st, o.minSNR, best.peakSNR, fmt.Sprintf("%.0f dB", best.peakSNR)))
+	if note := refinedNote(rows); note != "" {
+		fmt.Fprintln(app.Stderr, st.Muted(note))
+	}
+	if hidden.any() {
+		fmt.Fprintf(app.Stderr, "%s not shown (%s); %s\n",
+			words.Count(hiddenTotal(hidden), "carrier"), hiddenReasons(hidden, o), st.Cmd("ley monitor "+monitorArg(o)+" --min-snr 0 --skirt-db 0"))
+	}
+}
+
+// monitorColumns is the log's table: one row per carrier the filters kept, in first-appearance
+// order.
+func monitorColumns(ts ui.Style, o monitorOptions, rows []*monitorCarrier, carriers map[string]*monitorCarrier, watched time.Duration) []column {
+	rate := monitorRowRate(carriers)
 	// TIME is secondary: Muted, and stamped only when it changes from the row above, since the
 	// rows are in first-appearance order and repeated identical stamps add nothing. Units live
 	// in the headers (section 5), so the cells are numbers.
@@ -596,28 +647,28 @@ func printMonitorReport(app *App, o monitorOptions, order []string, carriers map
 			return snrInk(ts, o.minSNR, c.peakSNR, fmt.Sprintf("%.0f", c.peakSNR))
 		}), right: true},
 	)
-	_, _ = printColumns(app.Stdout, ts, cols, nil)
+	return cols
+}
+
+// strongestCarrier is the row with the highest peak SNR; rows is not empty.
+func strongestCarrier(rows []*monitorCarrier) *monitorCarrier {
 	best := rows[0]
 	for _, c := range rows {
 		if c.peakSNR > best.peakSNR {
 			best = c
 		}
 	}
-	// A channel label gets the frequency beside it, since the label is what a radio shows and
-	// the number is what ley tune takes; a carrier with no label shows the frequency once.
-	label := units.FormatFrequency(best.centerHz)
-	if ch := monitorChannel(best.centerHz); ch != "-" {
-		label = ch + " (" + trimZeros(float64(best.centerHz)/1e6) + ")"
+	return best
+}
+
+// carrierLabel names a carrier in a summary line. A channel label gets the frequency beside it,
+// since the label is what a radio shows and the number is what ley tune takes; a carrier with no
+// label shows the frequency once.
+func carrierLabel(c *monitorCarrier) string {
+	if ch := monitorChannel(c.centerHz); ch != "-" {
+		return ch + " (" + trimZeros(float64(c.centerHz)/1e6) + ")"
 	}
-	fmt.Fprintf(app.Stderr, "%s over %s; strongest %s at %s\n",
-		words.Count(len(rows), "carrier"), forPhrase(watched), label, snrInk(st, o.minSNR, best.peakSNR, fmt.Sprintf("%.0f dB", best.peakSNR)))
-	if note := refinedNote(rows); note != "" {
-		fmt.Fprintln(app.Stderr, st.Muted(note))
-	}
-	if hidden.any() {
-		fmt.Fprintf(app.Stderr, "%s not shown (%s); %s\n",
-			words.Count(hiddenTotal(hidden), "carrier"), hiddenReasons(hidden, o), st.Cmd("ley monitor "+monitorArg(o)+" --min-snr 0 --skirt-db 0"))
-	}
+	return units.FormatFrequency(c.centerHz)
 }
 
 func hiddenTotal(h monitorHidden) int { return h.weak + h.brief + h.skirt }
@@ -744,9 +795,20 @@ type monitorCarrierJSON struct {
 
 // printMonitorJSON writes one NDJSON object per carrier, in first-appearance order, at the end.
 func printMonitorJSON(app *App, o monitorOptions, order []string, carriers map[string]*monitorCarrier, watched time.Duration) error {
+	for _, line := range monitorCarriersJSON(o, order, carriers, watched) {
+		if err := app.printArray(line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// monitorCarriersJSON is the carriers the filters kept, as `ley monitor --json` prints them.
+func monitorCarriersJSON(o monitorOptions, order []string, carriers map[string]*monitorCarrier, watched time.Duration) []monitorCarrierJSON {
 	round := func(x float64) float64 { return math.Round(x*10) / 10 }
 	rows, _ := filterMonitorCarriers(order, carriers, o)
 	rate := monitorRowRate(carriers)
+	out := make([]monitorCarrierJSON, 0, len(rows))
 	for _, c := range rows {
 		slices := c.activity(watched.Seconds(), rate)
 		for i, f := range slices {
@@ -760,16 +822,14 @@ func printMonitorJSON(app *App, o monitorOptions, order []string, carriers map[s
 		if onAir < 0 {
 			onAir = 0
 		}
-		if err := app.printArray(monitorCarrierJSON{
+		out = append(out, monitorCarrierJSON{
 			DetectionID: c.id, CenterHz: c.centerHz, Channel: ch,
 			FirstS: round(c.firstS), HeldS: round(c.lastS - c.firstS),
 			OnAirS: round(onAir), Looks: c.looks, LooksPossible: c.looksPossible,
 			PeakSnrDb: c.peakSNR, BandwidthHz: c.bwHz, OnAirSlices: slices,
-		}); err != nil {
-			return err
-		}
+		})
 	}
-	return nil
+	return out
 }
 
 // monitorFailure turns a failed watch into the error the user sees: the daemon's code is what

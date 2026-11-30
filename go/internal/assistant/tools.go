@@ -108,6 +108,18 @@ func NewTools(ctx context.Context, server *mcp.Server, viewTools []*leylinev1.Vi
 // Defs is the model's tool list.
 func (t *Tools) Defs() []ToolDef { return t.defs }
 
+// DefsWithoutViews is the tool list of a turn no client may be there for (a wake): every tool
+// but the view tools, in the same order.
+func (t *Tools) DefsWithoutViews() []ToolDef {
+	out := make([]ToolDef, 0, len(t.defs))
+	for _, d := range t.defs {
+		if !t.view[d.Name] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // IsView reports whether name is a view tool a client answers.
 func (t *Tools) IsView(name string) bool { return t.view[name] }
 

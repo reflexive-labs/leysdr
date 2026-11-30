@@ -11,8 +11,8 @@ tune, set, stop, attach_device, scan, listen_summary, snapshot,
 list_decoders, query_records, list_entities, start_decode_job, watch,
 record, find_recordings, get_recording, delete_recording, list_bookmarks,
 add_bookmark, remove_bookmark, import_chirp, list_jobs, get_job,
-cancel_job. The shell notifier is not among them: watch takes macos or a
-webhook. The resources ley://recordings/<job_id> and ley://records/<job_id>
+cancel_job, monitor, write_note, read_note. The shell notifier is not among
+them: watch takes macos or a webhook. The resources ley://recordings/<job_id> and ley://records/<job_id>
 read a recording's manifest and a kept decode job's records. Anything an agent
 starts here (a channel from tune, a decode job without keep) ends when the
 agent disconnects, the way a ley verb's ends at Ctrl-C; keep: true on a tool

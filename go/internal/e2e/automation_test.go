@@ -91,3 +91,55 @@ func TestNotesAndAutomationsAgainstRealDaemon(t *testing.T) {
 		t.Errorf("the automations are kept in the store: %v", err)
 	}
 }
+
+// The assistant's side (AU-5): asked through `ley ask`, the scripted assistant makes a once
+// automation with create_automation, without a question; the daemon wakes the worker, which
+// records the turn as a wake and writes a note in it.
+func TestTheAssistantSchedulesItselfAndWritesANote(t *testing.T) {
+	r := newAskRig(t, true)
+	r.mustLey("", "ai", "use", "assistant", "anthropic", "claude-sonnet-5-5")
+	r.setScript(
+		`{"tool":"create_automation","args":{"name":"e2e note","when":{"in_minutes":0.05},"note":"append 'woken by the schedule' to e2e-wake.md"}}`,
+		`{"text":"I will write e2e-wake.md in a few seconds."}`,
+		`{"tool":"write_note","args":{"name":"e2e-wake.md","text":"woken by the schedule"}}`,
+		`{"text":"Wrote e2e-wake.md."}`,
+	)
+	out, errOut, code := r.ask("in a few seconds, note that you were woken")
+	if code != 0 {
+		t.Fatalf("ley ask exited %d:\n%s\n%s", code, out, errOut)
+	}
+	cv := r.newest()
+	made := cv.GetTurns()[1].GetTools()[0]
+	if made.GetTool() != "create_automation" || made.GetIsError() || made.GetReason() != "" ||
+		!strings.Contains(made.GetResultJson(), `"conversationId":"`+cv.GetConversationId()+`"`) {
+		t.Fatalf("the automation the assistant made: %v", made)
+	}
+
+	var woken *leylinev1.Conversation
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		woken = r.conversation(cv.GetConversationId())
+		if len(woken.GetTurns()) == 4 && woken.GetState() == leylinev1.ConversationState_CONVERSATION_IDLE {
+			break
+		}
+	}
+	turns := woken.GetTurns()
+	if len(turns) != 4 {
+		t.Fatalf("the wake never finished a turn: %v", woken)
+	}
+	if turns[2].GetOrigin() != leylinev1.MessageOrigin_MESSAGE_ORIGIN_SCHEDULE_WAKE {
+		t.Errorf("the third turn is not the wake: %v", turns[2])
+	}
+	if note := turns[3].GetTools()[0]; note.GetTool() != "write_note" || note.GetIsError() || turns[3].GetText() != "Wrote e2e-wake.md." {
+		t.Errorf("the woken turn: %v", turns[3])
+	}
+	if out, _ := r.mustLey("", "notes", "show", "e2e-wake.md"); out != "woken by the schedule\n" {
+		t.Errorf("the note holds %q", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(r.data, "conversations", cv.GetConversationId(), "transcript.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"wake":{"origin":"schedule","automation_id":"auto_`) || !strings.Contains(string(raw), `[Wake: the daemon started this turn`) {
+		t.Errorf("the transcript does not keep the wake as a wake:\n%s", raw)
+	}
+}

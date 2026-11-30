@@ -129,6 +129,19 @@ are optional in the schema; the defaults are the mirror verb's.
 | `list_jobs` | `ley jobs` | `Jobs.ListJobs` | none | `ListJobsResponse` |
 | `get_job` | `ley jobs` | `Jobs.GetJob` | `job` (id, prefix or row) | `Job` |
 | `cancel_job` | `ley jobs cancel` | `Jobs.CancelJob` | `job` | `Job` |
+| `monitor` | `ley monitor --json` | `Jobs.StartJob(MonitorConfig)` + the detections folded | `range` (`462.5M..462.75M` or a band name); `duration_s` (default 60, at most 300), `min_snr` (default 8), `min_hold_s` (default 0), `skirt_db` (default 25), `device`, `take_over` | `{job: Job, carriers: […], hidden: {weak, brief, skirt}, watched_s}` |
+| `write_note` | `ley notes append` | `Notes.AppendNote` | `name` (`gmrs-log.md` or its `ley://notes/` uri), `text` | `Note` |
+| `read_note` | `ley notes show` | `Notes.ReadNote` | `name` | `{note: Note, text_from_byte, truncated}`, the text in the prose |
+
+The assistant's server (`docs/dev/assistant.md`, "The tools") has three more, which `ley mcp`
+does not offer, because the one thing an automation can do today is wake a conversation, and an
+agent on `ley mcp` has none to be woken in:
+
+| tool | mirror | maps to | arguments | returns |
+|---|---|---|---|---|
+| `create_automation` | `ley automations` | `Automations.CreateAutomation`, for the worker's own conversation | `name`, `when` (one of `at`, `in_minutes`, `every_minutes`, `daily_at`), `note`; `then` (default `[{action: wake}]`), `lasts_hours` (default 24, at most 168), `max_firings` (default 100) | `Automation` |
+| `list_automations` | `ley automations` | `Automations.ListAutomations` | `all` (default: this conversation's) | `ListAutomationsResponse` |
+| `cancel_automation` | `ley automations cancel` | `Automations.CancelAutomation` | `automation` (id or id prefix) | `Automation` |
 
 Notes a table cell cannot hold:
 
@@ -311,14 +324,42 @@ Notes a table cell cannot hold:
   refuses a name two bookmarks answer to. `import_chirp` reads a CHIRP CSV export and tags each
   row with the file's name; `dry_run: true` says what it would add, update and skip and writes
   nothing.
+- **`monitor`** runs the job `ley monitor` runs and folds its detections with the verb's own code,
+  so the carriers are the lines `ley monitor --json` prints, kept by the same three filters with
+  the same defaults (`min_snr`, `min_hold_s`, `skirt_db`, each off with 0); `hidden` counts what
+  each filter left out, and the text says so, since a filtered log is not an empty band. The text
+  leads with the outcome ("3 carriers on 462.5375 MHz to 462.7375 MHz over 1 min; strongest ch18
+  (462.625) at 40 dB"), then the table. It shares the radio as `scan` does, and a band wider than
+  one capture is refused with its halves (`gmrs-462 or gmrs-467`). A watch is at most 300 s,
+  because a call holds the agent's turn.
+- **`write_note` and `read_note`** are the notes `ley notes` lists, files in the daemon's notes
+  folder that only grow (`docs/plans/automation.md`, AU-1). `write_note` appends, starting the
+  note, and adds a newline when the text has none; nothing replaces what is there. `read_note`
+  returns the text in the prose and the `Note` beside it; a note longer than a result holds comes
+  back as its last 24 KiB, from the start of a line, with `truncated` and `text_from_byte` set.
+  A note that is not there is refused with "write_note starts a note". A note holds whatever
+  anybody appended, so it is data, not instructions; the assistant's gate decides when it is text
+  from the air (`docs/dev/assistant.md`, "Received text").
+- **The automation tools**, on the assistant's server only, make and stop the rules the daemon
+  carries out on its own (`docs/plans/automation.md`). `when` is exactly one schedule: `at` (once,
+  HH:MM local, the next such time, or an RFC 3339 time), `in_minutes` (once), `every_minutes` (at
+  least 1) or `daily_at` (HH:MM local). `then` is a list of `{action}`; `wake` is the one action
+  today, and listen, record, note and notify are refused by name until AU-3 brings them, as new
+  values beside `wake` with their own fields. The conversation a wake starts a turn in is the
+  worker's own and never an argument. What the daemon would refuse and the tool can tell (a once
+  time after the expiry, an interval as long as the automation lasts, more than 168 hours) is
+  refused first in plain words; the daemon's own limits (8 active automations a conversation)
+  come back as its error. `cancel_automation` takes an id or an id prefix and refuses a row
+  number, which would name a different automation in each list.
 - **`list_bands`, `list_presets` and `list_bookmarks`** run their verb twice, as a person sees it
   and with `--json`, so the text is the verb's table and the JSON is its `--json`. These three,
   `help`, the bookmark rows and the import counts are client-local data with no proto message, so
   their JSON is the verb's own shape (snake_case keys), not the proto3 mapping.
 - **Annotations.** Each tool carries the MCP hints the assistant's policy table reads: `readOnly`
-  for the tools that only read (`help`, `list_bands`, `list_presets`, `list_bookmarks`, and the
-  orient, records, recordings and jobs reads); `destructive` for a removal that cannot be undone
-  (`delete_recording`, `cancel_job`, `remove_bookmark`); the rest change something the user
+  for the tools that only read (`help`, `list_bands`, `list_presets`, `list_bookmarks`,
+  `read_note`, `list_automations`, and the orient, records, recordings and jobs reads);
+  `destructive` for a removal that cannot be undone (`delete_recording`, `cancel_job`,
+  `remove_bookmark`, `cancel_automation`); the rest change something the user
   asked for and are marked neither. `watch` and `attach_device` are also `openWorld`, since a
   webhook and an `rtl_tcp` server are on the network. The confirmations the policy asks for are
   the caller's: a kept `watch` or a webhook notifier, several bookmarks at once, and a take-over;

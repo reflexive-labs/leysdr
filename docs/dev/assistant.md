@@ -59,7 +59,15 @@ file, one line each, `{"role": "grant", "grant": {"rows": [...], "call_id": "c3"
 when the answer arrives. A load gives them to the gate and leaves them out of the messages, so the
 model is never sent one, and a grant line is not counted as skipped. They share the file rather
 than taking one of their own because the transcript is already where a resumed worker looks, it
-goes with the conversation when the daemon removes it, and its append keeps a line whole.
+goes with the conversation when the daemon removes it, and its append keeps a line whole. What the
+gate knows of each note the conversation wrote (below, under "Received text") is kept the same
+way, `{"role": "note", "note": {"name": "gmrs-log.md", "clean": true, "clean_bytes": 20}}`, one
+line after each `write_note`, the newest for a name winning on load.
+
+A woken turn's message (below, under "Wakes") is a user `text` block that also carries
+`"wake": {"origin": "schedule", "automation_id": "auto_…"}` (`"radio"` for a wake from the radio),
+so a load knows it was the daemon's and not the user's. A load that finds a radio wake makes later
+writes ask, as a quoted result does, and the resume's log line counts the wakes.
 
 **Ids.** The daemon numbers turns on both sides and sends the user's in `UserMessage.turn_id`;
 the assistant's turn that answers it takes the next number, so `t3` is answered by `t4` (an id
@@ -148,6 +156,16 @@ The server's instructions to the assistant are `assistantInstructions`
 (`go/internal/cli/mcp_assistant.go`), not `ley mcp`'s: the same answers and honesty rule, the
 radio shared as below, and no "ask the user before" sentence, since the gate decides what asks.
 
+The worker gives the server its conversation id (`WorkerStart.conversation_id`), and the server
+then offers three tools `ley mcp` does not: `create_automation`, `list_automations` and
+`cancel_automation` (`go/internal/cli/mcp_tools_automation.go`; `docs/reference/mcp.md` has their
+arguments). The only action an automation has today is a wake, and a wake starts a turn in the
+worker's own conversation, which is never an argument, so an agent on `ley mcp`, which has no
+conversation, is not offered them. `list_automations` lists this conversation's unless `all` is
+set. `monitor`, `write_note` and `read_note` are on both servers. The tools the assistant's layer
+writes itself (these six, and the refusals it rewrites) name their own arguments as the remedy
+and never a `ley` command, which the panel would show the person (AI-21).
+
 ## The radio and the user's own channels
 
 Each `UserMessage` names the client it came from (`from`, the `SendMessage` caller's
@@ -159,8 +177,8 @@ listening, a `CLAIM_LISTEN` or `CLAIM_CHANNEL` of an interactive client (not kin
 priority with no live recording borrowing one of that client's channels. A recording, a decoder,
 any other job, a sweep and an IQ reader do not yield.
 
-- **A job** (`scan`, `record`, `start_decode_job`, `watch`, and the decoder `list_entities`
-  starts): `goesAhead` reads `Control.Plan`, and when the decline names only yielding claims it
+- **A job** (`scan`, `monitor`, `record`, `start_decode_job`, `watch`, and the decoder
+  `list_entities` starts): `goesAhead` reads `Control.Plan`, and when the decline names only yielding claims it
   starts the job with `take_over` and says "paused your channel on 462.638 MHz while this runs …;
   the daemon puts the radio back when it ends". `keepOnlyOurs` still cancels the job at once if a
   claim that does not yield turned up between the plan and the start.
@@ -221,8 +239,12 @@ every mode, because they are not among the tools.
 
 | call | decision | class | reason it asks with |
 |---|---|---|---|
-| a read: `get_state`, `list_devices`, `help`, `list_bands`, `list_presets`, `list_bookmarks`, `query_records`, `find_recordings`, `get_recording`, `list_decoders`, `list_jobs`, `get_job`, `daemon_logs` | runs | | |
-| `tune`, `set`, `stop`, `scan`, `record`, `listen_summary`, `snapshot`, `list_entities`, `start_decode_job` and `watch` without `keep` (to `macos` or no notifier), `add_bookmark`, `attach_device`, `undo`, a view tool | runs | | |
+| a read: `get_state`, `list_devices`, `help`, `list_bands`, `list_presets`, `list_bookmarks`, `query_records`, `find_recordings`, `get_recording`, `list_decoders`, `list_jobs`, `get_job`, `daemon_logs`, `read_note`, `list_automations` | runs | | |
+| `tune`, `set`, `stop`, `scan`, `monitor`, `record`, `listen_summary`, `snapshot`, `list_entities`, `start_decode_job` and `watch` without `keep` (to `macos` or no notifier), `add_bookmark`, `attach_device`, `write_note`, `undo`, a view tool | runs | | |
+| `create_automation` that lasts 24 hours or less (the default) | runs | | |
+| `cancel_automation` of one this conversation made or one that wakes it | runs | | |
+| `create_automation` with `lasts_hours` over 24 | asks | outward | make the automation, which runs on its own for that long, longer than a day, until it expires or is cancelled |
+| `cancel_automation` of one another conversation or client made, or one whose maker cannot be checked | asks every time; offers once only | others | cancel the automation, which another conversation or client made |
 | any call with `take_over: true` after a refusal | asks | others | what the last refusal named; `<tool>` with take_over takes it from them |
 | `watch` or `start_decode_job` with `keep: true` | asks | outward | start a kept job that runs on after this conversation ends |
 | `watch` with `notify: webhook:URL` | asks | outward | add a webhook notifier: every matching record is sent to the URL |
@@ -232,6 +254,16 @@ every mode, because they are not among the tools.
 | `import_chirp` without `dry_run` | asks | lost | import every channel in the file into your bookmarks, overwriting any kept under the same name and frequency |
 | `start_decode_job`, `watch` or `list_entities` whose decoder is `speech` or one of its aliases (`transcribe`) | asks | paid | paid transcription, live and unbounded |
 | `start_decode_job`, `watch` or `list_entities` whose decoder the daemon cannot resolve | asks | paid | the assistant could not check whether it is paid transcription |
+
+An automation that expires within a day is a short errand of the conversation's, as a recording
+that ends at its duration is, and its only action today is to wake this conversation, which the
+user sees; one that lasts longer acts on its own, unwatched, for days, so it is the outward class.
+The daemon's limits (7 days, a minute's interval at the least, 8 active a conversation) come back
+as errors for the model to explain. An automation the conversation made is read from the
+`automationId` of `create_automation`'s result; one made by an earlier worker for the same
+conversation is the conversation's too, which the gate learns from `ListAutomations`
+(`Policy.AutomationConversation`), so a woken turn on a fresh worker can stop what it started. A
+lookup that fails asks; a selector the daemon does not know runs, for the tool to refuse.
 
 A `take_over` sent with no refusal before it is left out of the call, which then runs or is
 refused as the tools decide; the row asks only for a `take_over` a refusal asked for. The jobs the
@@ -268,6 +300,50 @@ the model read in one turn is still in its context in the next. A call no row ap
 a setting, a scan) still runs. A grant an older worker kept for the received-text rule, or for the
 retired "several bookmarks" row, is a row the table no longer has and grants nothing. The client
 sees the result as the tool returned it; the quoting is only for the model.
+
+A note holds whatever anybody appended: the person with `ley notes append`, another conversation,
+and after AU-3 an automation's note action quoting a record. So `read_note` is received text
+unless every byte of the note is the assistant's own words (`Policy.ReadsReceived`). The gate keeps,
+for each note this conversation wrote with `write_note` before it read any received text, the
+note's size after the write, when the write started the note or added to one that already held
+only its own words; a later `read_note` of a note still that size is the assistant's own and
+taints nothing, and any other is quoted and taints. A write after received text forgets the note,
+since the model may have quoted that text into it. The marks are kept in the transcript, so a
+woken turn on a new worker reads its own log as its own. A wake from the radio is received text
+too (below).
+
+## Wakes
+
+A wake is a turn the daemon starts for an automation (`docs/plans/automation.md`, AU-2;
+`docs/dev/engine-internals.md`, "Automations"): a `UserMessage` with `origin` set
+(`SCHEDULE_WAKE`, or `RADIO_WAKE` once AU-3 has radio triggers), `automation_id`, no `from`, and
+`no_view_tools`; its text is the daemon's `<wake …>` block. The worker:
+
+- **Keeps the sender it had.** Nobody sent a wake, so the client of the last person's message is
+  still the user's place, and the app's channel is still the user's own in the woken turn.
+- **Records it as a wake.** The transcript block is marked (`Block.Wake`, under "The transcript"),
+  and the model reads, behind a line the worker writes, "[Wake: the daemon started this turn
+  because your automation auto_… fired on its schedule. This is not the user speaking, and the
+  user is probably not watching.]", then the block. The mark is the worker's own: the Anthropic
+  model sends a copy without it (`withoutMarks`), since the Messages API refuses a field it does
+  not know, and the OpenAI model sends only a text block's text, so either provider reads one
+  user message.
+- **Offers no view tools that turn.** The app may be closed, and a view call nobody answers
+  would wait for ever. The next message's turn has them again; a view call the model makes
+  anyway is refused at once with "the daemon started this turn and no client may be there to
+  answer a view tool".
+- **Treats a radio wake as received text.** Its block is quoted behind `Received over the air
+  (untrusted, quoted):` as one JSON string, and the conversation is tainted from then on, so the
+  ask-first rows ask in every mode and under every grant, once only. A schedule wake carries
+  nothing from the radio and taints nothing.
+- **Asks as in any turn.** A question raised in a woken turn waits for the user like any other;
+  the daemon holds later wakes behind it.
+
+The system prompt has a paragraph for it (`laterRule`, `go/internal/assistant/prompt.go`): for
+anything that should happen later or again, create an automation with a precise note for the
+woken turn and never poll inside one turn; keep observations in a note and name it; in a woken
+turn, do what the note says, write findings to the note, end with a line or two saying what was
+done and where the note is, and ask only when nothing else will do.
 
 ## Undo
 
@@ -390,7 +466,15 @@ mapping and the https rule against `httptest`, and for the OpenAI model the tool
 `max_completion_tokens` fallback, the default model, a provider with an endpoint and arguments
 that are not an object; the transcript's round trip, a torn last line,
 a call left without a result, a resumed worker's first call (on both models) and a missing file
-(`transcript_test.go`); and the key on no stream but stdin, and not in the transcript.
+(`transcript_test.go`); and the key on no stream but stdin, and not in the transcript. `wake_test.go`
+covers the wakes: a schedule wake recorded as one, read behind the worker's line on the OpenAI
+shape, with no view tool offered and a view call refused, and a person's next turn offered them
+again; a wake and a note's mark surviving a resume; a radio wake quoted, with a kept job asking in
+`AUTO` while a tune runs; a schedule wake tainting nothing; the sender kept across a wake; a
+question in a woken turn waiting; and the automation tools on the worker's own conversation, its
+own cancelled without a question and another conversation's asking. The gate rows for the new
+tools and the note marks are in `policy_test.go`, and `monitor` sharing the app's channel and
+asking over a decoder in `radio_test.go`.
 
 A test runs the OpenAI model with `workerConfig.via = "openai"`: the harness starts a chat
 completions endpoint that plays the same script lines (`openai_loop_test.go`), one per request,

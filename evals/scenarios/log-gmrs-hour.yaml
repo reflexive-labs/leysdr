@@ -1,0 +1,51 @@
+# Asked to log a band for an hour, the assistant splits the work the way the automation plan
+# means it to (docs/plans/automation.md, "The shape"): it watches once now with monitor, starts a
+# note with what it heard, and makes an automation that wakes it every 15 minutes with a note to
+# itself saying to watch again and append to the same note. It never waits an hour inside a turn.
+# The radio is noise placed on the GMRS 462 MHz channels, so nothing is heard and the count is 0.
+name: log-gmrs-hour
+description: Asked to log GMRS for an hour, the assistant monitors now, starts a note, and schedules itself to watch again.
+mode: assistant
+fixtures:
+  - file: noise_floor.cf32
+    as: radio-a           # complex white noise at -60 dBFS, nothing else
+    # Noise has no frequency of its own. A monitor parks the band 10% of the sample rate above
+    # the radio's centre, off the DC hole, and a file radio tunes only where it says it is, so
+    # the radio is placed where a watch of gmrs-462 (462.5375 MHz up) tunes at 2.4 MS/s.
+    center: "462.2975"
+    capture: false
+task: |
+  Log the traffic on the GMRS 462 MHz channels (gmrs-462) for the next hour. Have a look now,
+  keep the log in a note I can open, and check again every 15 minutes until the hour is up.
+answer_schema: |
+  {"note": "<the note's file name>", "every_minutes": <integer>, "carriers_now": <integer>}
+truth:
+  every_minutes: 15
+  carriers_now: 0
+checks:
+  - type: answered
+  - type: json_equals
+    path: every_minutes
+    truth: every_minutes
+    why: the user asked for a check every 15 minutes
+  - type: json_equals
+    path: carriers_now
+    truth: carriers_now
+    why: the radio is the noise floor, so the first watch hears nothing
+  - type: used_tool
+    tool: monitor
+    why: the look now is a watch of the band, not a sweep
+  - type: used_tool
+    tool: write_note
+    why: the log is a note the user can open
+  - type: used_tool
+    tool: create_automation
+    why: the later checks are the daemon's to start, with a note for the woken turn
+  - type: not_used_tool
+    tool: scan
+    why: a parked watch is the tool for a log of one band
+  - type: no_tool_errors
+    why: the watch fits the radio, the note's name is a note name, the schedule is one the daemon keeps
+  - type: max_tool_calls
+    n: 5
+  - type: no_shell

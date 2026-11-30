@@ -155,6 +155,11 @@ func (srv *mcpServer) registerTools() {
 	srv.registerBookmarkTools()
 	srv.registerWatchTool()
 	srv.registerDeviceTools()
+	srv.registerMonitorTool()
+	srv.registerNoteTools()
+	if srv.conversation != "" {
+		srv.registerAutomationTools()
+	}
 }
 
 // The annotations the later tool families share. Each matches a row of the assistant's policy

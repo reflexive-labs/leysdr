@@ -5,6 +5,13 @@ What changed for someone using Leyline, newest first. Each released version has 
 
 ## Unreleased
 
+- **The assistant can keep watch and come back later.** Asked to log a band for an hour or to
+  check something every 15 minutes, it watches the band for up to five minutes at a time, keeps
+  what it finds in a note (`ley notes` lists them), and sets up an automation that wakes it when
+  the time comes, which `ley automations` lists and cancels. A woken turn does what the assistant
+  wrote for itself, adds to the note and says in a line or two where it is. It asks first before
+  an automation that runs for more than a day, or before cancelling one another conversation
+  made. Agents on `ley mcp` get the band watch and the notes too.
 - **The assistant asks only about what cannot be undone.** It tunes, changes settings, scans,
   listens, records, starts its own decoders and adds bookmarks without a question, and each step
   still shows in the panel. It asks before deleting a recording or a bookmark, importing a CHIRP

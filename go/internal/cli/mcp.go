@@ -51,8 +51,8 @@ tune, set, stop, attach_device, scan, listen_summary, snapshot,
 list_decoders, query_records, list_entities, start_decode_job, watch,
 record, find_recordings, get_recording, delete_recording, list_bookmarks,
 add_bookmark, remove_bookmark, import_chirp, list_jobs, get_job,
-cancel_job. The shell notifier is not among them: watch takes macos or a
-webhook. The resources ley://recordings/<job_id> and ley://records/<job_id>
+cancel_job, monitor, write_note, read_note. The shell notifier is not among
+them: watch takes macos or a webhook. The resources ley://recordings/<job_id> and ley://records/<job_id>
 read a recording's manifest and a kept decode job's records. Anything an agent
 starts here (a channel from tune, a decode job without keep) ends when the
 agent disconnects, the way a ley verb's ends at Ctrl-C; keep: true on a tool
@@ -118,6 +118,10 @@ type mcpServer struct {
 	// user is, on the assistant's server, the client the person talking to the assistant is at
 	// (mcp_assistant.go); nil on `ley mcp`.
 	user func() *leylinev1.ClientInfo
+	// conversation is, on the assistant's server, the worker's conversation: the one its
+	// automations wake (mcp_tools_automation.go). Empty on `ley mcp`, which offers no automation
+	// tools, since a wake needs a conversation to start a turn in.
+	conversation string
 }
 
 // sincePlanWatch bounds how long a job that went ahead over claims that yield is
@@ -225,6 +229,8 @@ Only one thing can use the radio at a time. tune, set (a freq that moves the rad
 
 help returns the ley help topics, and list_bands and list_presets the names a frequency argument accepts. The bookmarks (list_bookmarks, add_bookmark, remove_bookmark, import_chirp) are the user's own file, shared with the Mac app. Ask the user before a call that writes something they did not spell out: a watch with keep or a webhook notifier, several bookmarks at once (import_chirp has dry_run to show them first), and a remove_bookmark. watch has no shell notifier; that is for a person to set up. A channel tune makes, or a decode job started without keep, ends when this server exits; a recording does not -- it is written to disk and stays there.
 
+monitor watches one band for up to 5 minutes and returns the carriers that came and went; scan sweeps. write_note appends to a note in the daemon's notes folder (ley://notes/<name>, a file the user can open) and read_note reads one back; a note only grows.
+
 The detector does not overclaim: a detection is a carrier that stood above the measured noise floor with the looks that saw it; nothing here names a protocol or a station unless a decoder decoded it. Audio and samples never cross this connection: record writes files on the daemon's machine and get_recording hands back their paths, for another tool to open. Not available yet: snapshot resources (ley:// store), transcripts of watched audio, signal identification, and external identity lookups.`
 
 // newMCPServer dials the daemon, opens the presence stream and registers the
@@ -232,6 +238,12 @@ The detector does not overclaim: a detection is a carrier that stood above the m
 // reports it. user is set for the assistant's server alone, which also reads
 // its own instructions.
 func newMCPServer(ctx context.Context, app *App, user func() *leylinev1.ClientInfo) (*mcpServer, error) {
+	return newMCPServerFor(ctx, app, "", user)
+}
+
+// newMCPServerFor is newMCPServer for a conversation: the assistant's server, which also offers
+// the automation tools.
+func newMCPServerFor(ctx context.Context, app *App, conversation string, user func() *leylinev1.ClientInfo) (*mcpServer, error) {
 	c, err := app.dial(ctx)
 	if err != nil {
 		return nil, app.notRunning(err)
@@ -240,7 +252,7 @@ func newMCPServer(ctx context.Context, app *App, user func() *leylinev1.ClientIn
 		c.Close()
 		return nil, app.notRunning(err)
 	}
-	srv := &mcpServer{app: app, client: c, presenceDone: make(chan struct{}), user: user}
+	srv := &mcpServer{app: app, client: c, presenceDone: make(chan struct{}), user: user, conversation: conversation}
 	instructions := mcpInstructions
 	if user != nil {
 		instructions = assistantInstructions
@@ -257,10 +269,11 @@ func newMCPServer(ctx context.Context, app *App, user func() *leylinev1.ClientIn
 // (docs/dev/assistant.md): the same tools, guards and refusals, dialled with client kind mcp and
 // label assistant so its writes are attributed to the assistant. user is the client the person
 // talking to the assistant is at, read at each call: that client's channels are the user's own,
-// and a person's plain listening is paused without take_over (mcp_assistant.go). closeServer
-// ends its presence, and with it every channel and job it started without keep. lookupEnv reads
+// and a person's plain listening is paused without take_over (mcp_assistant.go). conversation
+// is the worker's, which the automation tools wake; empty leaves them out. closeServer ends its
+// presence, and with it every channel and job it started without keep. lookupEnv reads
 // LEYLINE_BOOKMARKS as `ley mcp` does; nil is os.LookupEnv.
-func NewAssistantToolServer(ctx context.Context, socket string, user func() *leylinev1.ClientInfo, lookupEnv func(string) (string, bool), stderr io.Writer) (server *mcp.Server, closeServer func(), err error) {
+func NewAssistantToolServer(ctx context.Context, socket, conversation string, user func() *leylinev1.ClientInfo, lookupEnv func(string) (string, bool), stderr io.Writer) (server *mcp.Server, closeServer func(), err error) {
 	if lookupEnv == nil {
 		lookupEnv = os.LookupEnv
 	}
@@ -273,7 +286,7 @@ func NewAssistantToolServer(ctx context.Context, socket string, user func() *ley
 	if user == nil {
 		user = func() *leylinev1.ClientInfo { return nil }
 	}
-	srv, err := newMCPServer(ctx, app, user)
+	srv, err := newMCPServerFor(ctx, app, conversation, user)
 	if err != nil {
 		return nil, nil, err
 	}

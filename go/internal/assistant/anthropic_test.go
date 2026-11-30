@@ -107,6 +107,23 @@ func TestAnthropicRequestShape(t *testing.T) {
 	}
 }
 
+// A wake goes to the Messages API as a plain user text block: the API refuses a field it does
+// not know, so the mark stays in the transcript, and the transcript itself keeps it.
+func TestAnthropicSendsAWakeAsText(t *testing.T) {
+	t.Parallel()
+	messages := []Message{{Role: "user", Content: []Block{{Type: "text", Text: "[Wake: ...]\n<wake>", Wake: &WakeMark{Origin: WakeSchedule, AutomationID: "auto_1"}}}}}
+	body, err := json.Marshal((&Anthropic{Model: "m"}).request("sys", nil, messages))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), `"wake"`) || !strings.Contains(string(body), `{"role":"user","content":[{"type":"text","text":"[Wake: ...]\n`) {
+		t.Errorf("the request: %s", body)
+	}
+	if messages[0].Content[0].Wake == nil {
+		t.Error("sending the transcript changed it")
+	}
+}
+
 // Each refusal maps onto the conversation's codes in the provider's words, with the key cut out.
 func TestAnthropicErrors(t *testing.T) {
 	t.Parallel()

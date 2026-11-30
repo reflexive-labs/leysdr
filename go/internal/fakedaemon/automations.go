@@ -83,6 +83,27 @@ func (s automationsSvc) CreateAutomation(ctx context.Context, req *leylinev1.Cre
 	return proto.Clone(a).(*leylinev1.Automation), nil
 }
 
+// KeepConversation registers an idle conversation under id, as the daemon keeps the one an
+// assistant worker runs. A test hook: a worker test plays the daemon's half of the worker
+// protocol itself, so its conversation was never started through StartConversation, and an
+// automation needs one to wake.
+func (d *Daemon) KeepConversation(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.talk.convs == nil {
+		d.talk.convs = map[string]*fakeConversation{}
+	}
+	if d.talk.convs[id] != nil {
+		return
+	}
+	now := time.Now().UnixNano()
+	d.talk.convs[id] = &fakeConversation{
+		conv:     &leylinev1.Conversation{ConversationId: id, State: leylinev1.ConversationState_CONVERSATION_IDLE, StartedAtNs: now, LastTurnAtNs: now},
+		watchers: map[*convWatcher]struct{}{},
+		grants:   map[string]string{},
+	}
+}
+
 // checkAutomation is the daemon's refusals that need no state.
 func checkAutomation(req *leylinev1.CreateAutomationRequest) *leyline.Error {
 	invalid := func(target, msg string) *leyline.Error { return errorf(leyline.CodeInvalidArgument, target, msg) }

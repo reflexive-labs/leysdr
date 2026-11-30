@@ -168,8 +168,8 @@ func startWorker(t *testing.T, cfg workerConfig) *worker {
 	go func() {
 		err := assistant.Run(ctx, assistant.Options{
 			Stdin: inR, Stdout: outW, Stderr: w.stderr, LookupEnv: lookup, Conversation: convID, HTTP: cfg.http,
-			NewToolServer: func(ctx context.Context, socket string, user func() *leylinev1.ClientInfo) (*mcp.Server, func(), error) {
-				return cli.NewAssistantToolServer(ctx, socket, user, lookup, w.stderr)
+			NewToolServer: func(ctx context.Context, socket, conversation string, user func() *leylinev1.ClientInfo) (*mcp.Server, func(), error) {
+				return cli.NewAssistantToolServer(ctx, socket, conversation, user, lookup, w.stderr)
 			},
 		})
 		_ = outW.Close()

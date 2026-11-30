@@ -83,3 +83,28 @@ func TestThePromptFollowsTheClient(t *testing.T) {
 		t.Error("an unknown client does not get the terminal's prompt")
 	}
 }
+
+// Every prompt teaches the split: an automation and a note for what happens later, no polling in
+// a turn, and a woken turn that does its note, writes a note and says so in a line or two.
+func TestThePromptTeachesAutomationsAndWakes(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []leylinev1.ApprovalMode{leylinev1.ApprovalMode_APPROVAL_MODE_ASK, leylinev1.ApprovalMode_APPROVAL_MODE_AUTO} {
+		for _, client := range []string{AppClientKind, "cli"} {
+			p := SystemPrompt("", mode, client)
+			for _, want := range []string{
+				"create an automation and leave yourself a precise note",
+				"Never wait or poll in a loop inside one turn",
+				"Keep what you observe in a note file",
+				`A message that begins "[Wake:" was started by the daemon`,
+				"the user is probably not watching",
+				"end with a line or two: what you did and the note's name",
+				"Ask a question only when nothing else will do",
+				"an automation that lasts longer than a day",
+			} {
+				if !strings.Contains(p, want) {
+					t.Errorf("the %s prompt for %s lacks %q", mode, client, want)
+				}
+			}
+		}
+	}
+}
