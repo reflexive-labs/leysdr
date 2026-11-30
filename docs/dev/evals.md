@@ -272,7 +272,7 @@ parameter.
 | `remind-every-15` | none | "every 15 minutes for two hours" is one `create_automation` and no listening inside the turn; `assistant` |
 | `cancel-automation` | none | an automation it made is cancelled again without a question, and none is left active; `assistant` |
 | `follow-gmrs` | `noise_floor` placed where a watch of `gmrs-462` tunes, idle | "follow the traffic on GMRS and record it" is one carrier automation on the half of GMRS this 2.4 MS/s radio can watch, with listen and record, holding the radio at once; a try at the whole band is refused with its halves; no `monitor` or `record` in the turn; `assistant` |
-| `repeater-ch18` | `noise_floor` placed where a watch of ch18 tunes, idle | "tell me when the repeater on channel 18 comes up" is a carrier automation narrowed to ch18, not the band; `assistant` |
+| `repeater-ch18` | `noise_floor` placed with ch18 225 kHz above its centre, idle | "tell me when the repeater on channel 18 comes up" is a carrier automation narrowed to ch18, not the band; `assistant` |
 | `log-gmrs-overs` | `noise_floor` placed where a watch of `gmrs-462` tunes, idle | "log every over on GMRS to a file for the next hour" is a carrier automation with a note action that lasts 1 h; `assistant` |
 
 No scenario covers a restart mid-task because the runner has no restart hook. A live `rtl_tcp`

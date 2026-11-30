@@ -7,9 +7,9 @@ mode: assistant
 fixtures:
   - file: noise_floor.cf32
     as: radio-a           # complex white noise at -60 dBFS, nothing else
-    # A watch parks 10% of the rate below the bottom of its range, and a file radio tunes only
-    # where it says it is, so the radio is placed where a watch of ch18 alone parks.
-    center: "462.37875"
+    # A file radio tunes only where it says it is, and a watch sees a range only off the DC hole
+    # at the centre, so the radio is placed with ch18 225 kHz above it.
+    center: "462.4"
     capture: false
 task: |
   Tell me when the repeater on GMRS channel 18 comes up.
