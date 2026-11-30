@@ -51,9 +51,15 @@ struct AutomationRowView: View {
                 )
                 .frame(width: Theme.Layout.decoderSymbolWidth)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).font(Theme.Font.label)
-                    .foregroundStyle(row.isEnded ? Theme.inkFaint : Theme.inkSecondary)
-                    .lineLimit(1)
+                // Stop sits on the name's line, so the lines under it run to the row's edge:
+                // beside the whole column it wrapped "Every hour · wakes the assistant".
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(row.name).font(Theme.Font.label)
+                        .foregroundStyle(row.isEnded ? Theme.inkFaint : Theme.inkSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if !row.isEnded { stop }
+                }
                 Text(row.line).font(Theme.Font.footnote)
                     .foregroundStyle(row.isEnded ? Theme.inkFaintest : Theme.inkTertiary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -62,21 +68,6 @@ struct AutomationRowView: View {
                         asks ? Theme.caution : row.isEnded ? Theme.inkFaintest : Theme.inkFaint
                     )
                     .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if !row.isEnded {
-                // An icon, as a watch's Stop is; the label and tooltip say Stop.
-                Button {
-                    Task { await session.cancelAutomation(row) }
-                } label: {
-                    Image(systemName: "stop.fill").font(Theme.Font.buttonGlyph)
-                        .frame(minWidth: 24, minHeight: 13).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.inkTertiary)
-                .help("Stop: it fires no more")
-                .accessibilityLabel("Stop")
-                .accessibilityIdentifier("\(identifier).stop")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 4)
@@ -92,5 +83,20 @@ struct AutomationRowView: View {
                 .identifiedGroup(identifier)
                 .accessibilityLabel("\(row.name), \(row.line), \(row.statusWords ?? row.fired)")
         }
+    }
+
+    /// An icon, as a watch's Stop is; the label and tooltip say Stop.
+    private var stop: some View {
+        Button {
+            Task { await session.cancelAutomation(row) }
+        } label: {
+            Image(systemName: "stop.fill").font(Theme.Font.buttonGlyph)
+                .frame(minWidth: 24, minHeight: 13).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.inkTertiary)
+        .help("Stop: it fires no more")
+        .accessibilityLabel("Stop")
+        .accessibilityIdentifier("\(identifier).stop")
     }
 }
