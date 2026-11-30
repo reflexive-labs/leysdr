@@ -12,6 +12,13 @@ What changed for someone using Leyline, newest first. Each released version has 
   wrote for itself, adds to the note and says in a line or two where it is. It asks first before
   an automation that runs for more than a day, or before cancelling one another conversation
   made. Agents on `ley mcp` get the band watch and the notes too.
+- **Automations can wait for the radio.** Besides the clock, an automation can wait for a carrier
+  coming up or going down in a range, a decoded record that matches, or a job ending, and can
+  listen to the carrier, record it until it drops, add a line to a note, and post a notification
+  or a webhook. One that waits for a carrier keeps a monitor on its range and gives the radio up
+  when you tune it elsewhere; `ley automations` says "waiting for radio" until nobody has used
+  the radio for a minute, and then it goes back. `ley automations` shows what each waits for and
+  does ("carrier up in 462.55–462.725 MHz ≥10 dB", "listen, record, note gmrs-log.md").
 - **The assistant asks only about what cannot be undone.** It tunes, changes settings, scans,
   listens, records, starts its own decoders and adds bookmarks without a question, and each step
   still shows in the panel. It asks before deleting a recording or a bookmark, importing a CHIRP

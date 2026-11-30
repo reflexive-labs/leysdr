@@ -16,7 +16,9 @@
 /// across a restart; it is the daemon's, not its creator's, and lives until it reaches a limit or a
 /// client cancels it. One thing a `then` can do is wake the assistant: start a turn in a
 /// conversation with the note the assistant wrote for itself and what happened
-/// (docs/plans/automation.md, AU-2).
+/// (docs/plans/automation.md, AU-2). A `when` on the radio (a carrier, a decoded record, a job)
+/// fires as it happens rather than on a tick; a carrier `when` holds a monitor on its range for as
+/// long as it is active, and yields the radio to a person who tunes it elsewhere (AU-3).
 ///
 /// Limits are counts and times, never money (docs/design/ai.md, "Deliberately not": prices, cost
 /// estimates and budgets): every automation expires and has a most number of firings, and one that
@@ -78,6 +80,97 @@ public nonisolated enum Leyline_V1_AutomationState: SwiftProtobuf.Enum, Swift.Ca
     .automationActive,
     .automationCompleted,
     .automationCancelled,
+  ]
+
+}
+
+public nonisolated enum Leyline_V1_CarrierEdge: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// UP
+  case unspecified // = 0
+  case up // = 1
+  case down // = 2
+
+  /// Fires at the up edge; the down edge of the same carrier is told to the note and the wake as
+  /// well, and is not another firing.
+  case both // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .up
+    case 2: self = .down
+    case 3: self = .both
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .up: return 1
+    case .down: return 2
+    case .both: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Leyline_V1_CarrierEdge] = [
+    .unspecified,
+    .up,
+    .down,
+    .both,
+  ]
+
+}
+
+public nonisolated enum Leyline_V1_ListenPolicy: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// FIRST_HOLDS
+  case unspecified // = 0
+
+  /// The first carrier up holds the channel until it goes down; then the strongest one still up.
+  case listenFirstHolds // = 1
+
+  /// A carrier that comes up stronger than the one listened to takes the channel.
+  case listenStrongest // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .listenFirstHolds
+    case 2: self = .listenStrongest
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .listenFirstHolds: return 1
+    case .listenStrongest: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Leyline_V1_ListenPolicy] = [
+    .unspecified,
+    .listenFirstHolds,
+    .listenStrongest,
   ]
 
 }
@@ -204,6 +297,17 @@ public nonisolated struct Leyline_V1_Automation: @unchecked Sendable {
   /// Clears the value of `pendingWake`. Subsequent reads from it will return its default value.
   public mutating func clearPendingWake() {_uniqueStorage()._pendingWake = nil}
 
+  /// For a carrier `when`: the radio it holds or waits for, the carriers up now and what listen
+  /// and record are doing. Unset for every other `when`, and once the automation has ended.
+  public var radio: Leyline_V1_AutomationRadio {
+    get {_storage._radio ?? Leyline_V1_AutomationRadio()}
+    set {_uniqueStorage()._radio = newValue}
+  }
+  /// Returns true if `radio` has been explicitly set.
+  public var hasRadio: Bool {_storage._radio != nil}
+  /// Clears the value of `radio`. Subsequent reads from it will return its default value.
+  public mutating func clearRadio() {_uniqueStorage()._radio = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -211,8 +315,7 @@ public nonisolated struct Leyline_V1_Automation: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// What the automation waits for. Only a schedule today; the radio's events (a carrier coming up
-/// or going down, a decoded record, a job ending) are AU-3's and arrive as further members.
+/// What the automation waits for: the clock, or something on the radio.
 public nonisolated struct Leyline_V1_AutomationTrigger: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -228,12 +331,159 @@ public nonisolated struct Leyline_V1_AutomationTrigger: Sendable {
     set {kind = .schedule(newValue)}
   }
 
+  public var carrier: Leyline_V1_CarrierTrigger {
+    get {
+      if case .carrier(let v)? = kind {return v}
+      return Leyline_V1_CarrierTrigger()
+    }
+    set {kind = .carrier(newValue)}
+  }
+
+  public var record: Leyline_V1_RecordTrigger {
+    get {
+      if case .record(let v)? = kind {return v}
+      return Leyline_V1_RecordTrigger()
+    }
+    set {kind = .record(newValue)}
+  }
+
+  public var job: Leyline_V1_JobTrigger {
+    get {
+      if case .job(let v)? = kind {return v}
+      return Leyline_V1_JobTrigger()
+    }
+    set {kind = .job(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
     case schedule(Leyline_V1_Schedule)
+    case carrier(Leyline_V1_CarrierTrigger)
+    case record(Leyline_V1_RecordTrigger)
+    case job(Leyline_V1_JobTrigger)
 
   }
+
+  public init() {}
+}
+
+/// A carrier coming up or going down in a range. The daemon holds a monitor on the range (the
+/// detector `ley monitor` uses) and folds its detections into carriers by `ley monitor`'s rules: a
+/// carrier is up once its peak SNR has reached min_snr_db, it has been seen for min_hold_ms, and it
+/// is not the skirt of a carrier 25 dB stronger one channel over; it is down after hang_ms with no
+/// sighting. Each carrier fires once per up edge. The range must fit one capture, as a monitor's
+/// must; a wider one is refused at create with the monitor's words.
+public nonisolated struct Leyline_V1_CarrierTrigger: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var range: Leyline_V1_FrequencyRange {
+    get {_range ?? Leyline_V1_FrequencyRange()}
+    set {_range = newValue}
+  }
+  /// Returns true if `range` has been explicitly set.
+  public var hasRange: Bool {self._range != nil}
+  /// Clears the value of `range`. Subsequent reads from it will return its default value.
+  public mutating func clearRange() {self._range = nil}
+
+  /// 0 = 8 dB, ley monitor's default
+  public var minSnrDb: Double = 0
+
+  /// 0 = up at the first sighting that clears min_snr_db
+  public var minHoldMs: UInt32 = 0
+
+  /// down after this long with no sighting; 0 = 2000
+  public var hangMs: UInt32 = 0
+
+  /// a carrier centred in one of these never fires
+  public var exclude: [Leyline_V1_FrequencyRange] = []
+
+  /// UNSPECIFIED = UP
+  public var edge: Leyline_V1_CarrierEdge = .unspecified
+
+  /// which radio; empty = the daemon picks
+  public var deviceID: String = String()
+
+  /// What the band plan says about the range, as the client that made the automation read it: the
+  /// daemon keeps no band plan. `mode` is what listen and record demodulate (unset = NFM); `band`
+  /// and `channels` are the names a note and a wake print for a carrier.
+  public var mode: Leyline_V1_DemodMode = .unspecified
+
+  /// "GMRS"
+  public var band: String = String()
+
+  public var channels: [Leyline_V1_PlanChannel] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _range: Leyline_V1_FrequencyRange? = nil
+}
+
+/// One channel of the band plan, by the word every table prints for it ("ch18", "wx3").
+public nonisolated struct Leyline_V1_PlanChannel: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var name: String = String()
+
+  public var hz: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// A decoded record matching a predicate, as `ley watch` filters: one decode job's records, or any
+/// job's of one protocol.
+public nonisolated struct Leyline_V1_RecordTrigger: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// one decode job; or
+  public var jobID: String = String()
+
+  /// every decode job of this protocol (the manifest's name)
+  public var `protocol`: String = String()
+
+  /// unset matches every record
+  public var predicate: Leyline_V1_Predicate {
+    get {_predicate ?? Leyline_V1_Predicate()}
+    set {_predicate = newValue}
+  }
+  /// Returns true if `predicate` has been explicitly set.
+  public var hasPredicate: Bool {self._predicate != nil}
+  /// Clears the value of `predicate`. Subsequent reads from it will return its default value.
+  public mutating func clearPredicate() {self._predicate = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _predicate: Leyline_V1_Predicate? = nil
+}
+
+/// A job reaching a state: one job, or every job of one kind. Fires once per job per state.
+public nonisolated struct Leyline_V1_JobTrigger: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// one job; or
+  public var jobID: String = String()
+
+  /// every job of this kind: "scan", "decode", "record", "monitor"
+  public var kind: String = String()
+
+  /// empty = COMPLETED, CANCELLED and FAILED
+  public var states: [Leyline_V1_JobState] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -288,8 +538,8 @@ public nonisolated struct Leyline_V1_Schedule: Sendable {
   public init() {}
 }
 
-/// One thing the daemon does when the `when` fires. Only wake today; listen, record, note and
-/// notify are AU-3's and arrive as further members.
+/// One thing the daemon does when the `when` fires. listen and record act on a carrier, so they
+/// need a carrier `when` whose edge is UP or BOTH.
 public nonisolated struct Leyline_V1_AutomationAction: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -305,10 +555,137 @@ public nonisolated struct Leyline_V1_AutomationAction: Sendable {
     set {kind = .wake(newValue)}
   }
 
+  public var listen: Leyline_V1_ListenAction {
+    get {
+      if case .listen(let v)? = kind {return v}
+      return Leyline_V1_ListenAction()
+    }
+    set {kind = .listen(newValue)}
+  }
+
+  public var record: Leyline_V1_RecordAction {
+    get {
+      if case .record(let v)? = kind {return v}
+      return Leyline_V1_RecordAction()
+    }
+    set {kind = .record(newValue)}
+  }
+
+  public var note: Leyline_V1_NoteAction {
+    get {
+      if case .note(let v)? = kind {return v}
+      return Leyline_V1_NoteAction()
+    }
+    set {kind = .note(newValue)}
+  }
+
+  public var notify: Leyline_V1_NotifyAction {
+    get {
+      if case .notify(let v)? = kind {return v}
+      return Leyline_V1_NotifyAction()
+    }
+    set {kind = .notify(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
     case wake(Leyline_V1_WakeAction)
+    case listen(Leyline_V1_ListenAction)
+    case record(Leyline_V1_RecordAction)
+    case note(Leyline_V1_NoteAction)
+    case notify(Leyline_V1_NotifyAction)
+
+  }
+
+  public init() {}
+}
+
+/// Put the owner's listening channel on the carrier, inside the capture the automation holds, in
+/// the trigger's mode. The owner is whoever started the automation's conversation, else the client
+/// that made it; when the owner has no channel on that capture, the automation keeps one of its own
+/// there, playing on the daemon's speakers, until it ends.
+public nonisolated struct Leyline_V1_ListenAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var policy: Leyline_V1_ListenPolicy = .unspecified
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Record the carrier: a squelch-gated record job on its frequency, in the trigger's mode, that
+/// ends hang_ms after the carrier's down edge. A recording that heard nothing is discarded as any
+/// is. An automation runs at most 3 recordings at once; a carrier beyond that is not recorded and
+/// the firing says so.
+public nonisolated struct Leyline_V1_RecordAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// after the down edge; 0 = 500
+  public var hangMs: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Append one line to a note (ley://notes/<name>), from a template over the event's fields:
+/// {time} {date} {frequency} {mhz} {band} {channel} {snr} {held} {on_air} {edge} {automation}
+/// {record} {job} {state} {event}; an unknown field is left as written. Empty template = {time}
+/// {event}.
+public nonisolated struct Leyline_V1_NoteAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the note's file name, as Notes.AppendNote takes it
+  public var name: String = String()
+
+  /// at most 1000 characters, one line
+  public var template: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Tell somebody outside: a macOS notification on the daemon's machine, or a webhook POST of the
+/// automation event as proto3 JSON. No shell hook: that is for a person to set up with ley watch.
+public nonisolated struct Leyline_V1_NotifyAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var target: Leyline_V1_NotifyAction.OneOf_Target? = nil
+
+  public var macosNotification: Bool {
+    get {
+      if case .macosNotification(let v)? = target {return v}
+      return false
+    }
+    set {target = .macosNotification(newValue)}
+  }
+
+  /// an http(s) URL
+  public var webhook: String {
+    get {
+      if case .webhook(let v)? = target {return v}
+      return String()
+    }
+    set {target = .webhook(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Target: Equatable, Sendable {
+    case macosNotification(Bool)
+    /// an http(s) URL
+    case webhook(String)
 
   }
 
@@ -480,7 +857,139 @@ public nonisolated struct Leyline_V1_AutomationEvent: Sendable {
   /// in words: "the schedule fired (every 1 h)"
   public var text: String = String()
 
+  /// For a carrier `when`: the carrier and which edge.
+  public var carrier: Leyline_V1_AutomationCarrier {
+    get {_carrier ?? Leyline_V1_AutomationCarrier()}
+    set {_carrier = newValue}
+  }
+  /// Returns true if `carrier` has been explicitly set.
+  public var hasCarrier: Bool {self._carrier != nil}
+  /// Clears the value of `carrier`. Subsequent reads from it will return its default value.
+  public mutating func clearCarrier() {self._carrier = nil}
+
+  public var edge: Leyline_V1_CarrierEdge = .unspecified
+
+  /// for a record `when`: the record that matched
+  public var recordID: String = String()
+
+  /// for a job `when`: the job; for a record `when`: its decode job
+  public var jobID: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _carrier: Leyline_V1_AutomationCarrier? = nil
+}
+
+/// A carrier the automation's fold holds: up, or just gone down.
+public nonisolated struct Leyline_V1_AutomationCarrier: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the strongest reading's centre
+  public var centerHz: UInt64 = 0
+
+  public var bandwidthHz: UInt32 = 0
+
+  public var peakSnrDb: Double = 0
+
+  /// CLOCK_REALTIME
+  public var firstSeenNs: Int64 = 0
+
+  /// CLOCK_REALTIME
+  public var lastSeenNs: Int64 = 0
+
+  /// The detector's looks over looks_possible, ley monitor's ON AIR: the share of the monitor's
+  /// rows up to its last sighting that saw it.
+  public var onAir: Double = 0
+
+  /// the plan channel on it (CarrierTrigger.channels), or empty
+  public var channel: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// How a carrier automation holds the radio.
+public nonisolated struct Leyline_V1_AutomationRadio: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var state: Leyline_V1_AutomationRadio.State = .unspecified
+
+  /// In words: "watching 462.550 to 467.725 MHz on NESDR SMArt v5", "waiting for the radio: the
+  /// app tuned NESDR SMArt v5 to 146.520 MHz; it goes back once nobody is using the radio".
+  public var detail: String = String()
+
+  /// CLOCK_REALTIME, when the state last changed
+  public var sinceNs: Int64 = 0
+
+  /// the MONITOR job that holds the range
+  public var monitorJobID: String = String()
+
+  /// empty while it has no capture
+  public var captureID: String = String()
+
+  /// up now
+  public var carriers: [Leyline_V1_AutomationCarrier] = []
+
+  /// the channel listen tuned last, while it still exists
+  public var listenChannelID: String = String()
+
+  /// the carrier it is on; 0 when listen holds none
+  public var listenHz: UInt64 = 0
+
+  /// the recordings it is running now
+  public var recordJobIds: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum State: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+
+    /// its monitor is on the range
+    case holding // = 1
+
+    /// Not on the range: a person tuned the radio elsewhere, no radio is free, or the radio went;
+    /// `detail` says which and when it tries again.
+    case waiting // = 2
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .holding
+      case 2: self = .waiting
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .holding: return 1
+      case .waiting: return 2
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Leyline_V1_AutomationRadio.State] = [
+      .unspecified,
+      .holding,
+      .waiting,
+    ]
+
+  }
 
   public init() {}
 }
@@ -493,7 +1002,7 @@ public nonisolated struct Leyline_V1_CreateAutomationRequest: Sendable {
 
   public var name: String = String()
 
-  /// required while wake is the only action
+  /// Required with a wake. Without one it is optional, and names whose listening channel listen moves.
   public var conversationID: String = String()
 
   public var when: Leyline_V1_AutomationTrigger {
@@ -562,9 +1071,17 @@ nonisolated extension Leyline_V1_AutomationState: SwiftProtobuf._ProtoNameProvid
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AUTOMATION_STATE_UNSPECIFIED\0\u{1}AUTOMATION_ACTIVE\0\u{1}AUTOMATION_COMPLETED\0\u{1}AUTOMATION_CANCELLED\0")
 }
 
+nonisolated extension Leyline_V1_CarrierEdge: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CARRIER_EDGE_UNSPECIFIED\0\u{1}CARRIER_EDGE_UP\0\u{1}CARRIER_EDGE_DOWN\0\u{1}CARRIER_EDGE_BOTH\0")
+}
+
+nonisolated extension Leyline_V1_ListenPolicy: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0LISTEN_POLICY_UNSPECIFIED\0\u{1}LISTEN_FIRST_HOLDS\0\u{1}LISTEN_STRONGEST\0")
+}
+
 nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Automation"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}automation_id\0\u{1}name\0\u{3}created_by\0\u{3}created_at_ns\0\u{3}conversation_id\0\u{1}when\0\u{1}then\0\u{3}expires_at_ns\0\u{3}max_firings\0\u{1}state\0\u{1}firings\0\u{3}last_fired_at_ns\0\u{3}next_fire_at_ns\0\u{3}last_result\0\u{1}ended\0\u{3}pending_wake\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}automation_id\0\u{1}name\0\u{3}created_by\0\u{3}created_at_ns\0\u{3}conversation_id\0\u{1}when\0\u{1}then\0\u{3}expires_at_ns\0\u{3}max_firings\0\u{1}state\0\u{1}firings\0\u{3}last_fired_at_ns\0\u{3}next_fire_at_ns\0\u{3}last_result\0\u{1}ended\0\u{3}pending_wake\0\u{1}radio\0")
 
   fileprivate class _StorageClass {
     var _automationID: String = String()
@@ -583,6 +1100,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
     var _lastResult: Leyline_V1_FiringResult? = nil
     var _ended: Leyline_V1_AutomationEnd? = nil
     var _pendingWake: Leyline_V1_PendingWake? = nil
+    var _radio: Leyline_V1_AutomationRadio? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -609,6 +1127,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
       _lastResult = source._lastResult
       _ended = source._ended
       _pendingWake = source._pendingWake
+      _radio = source._radio
     }
   }
 
@@ -643,6 +1162,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
         case 14: try { try decoder.decodeSingularMessageField(value: &_storage._lastResult) }()
         case 15: try { try decoder.decodeSingularMessageField(value: &_storage._ended) }()
         case 16: try { try decoder.decodeSingularMessageField(value: &_storage._pendingWake) }()
+        case 17: try { try decoder.decodeSingularMessageField(value: &_storage._radio) }()
         default: break
         }
       }
@@ -703,6 +1223,9 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
       try { if let v = _storage._pendingWake {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
       } }()
+      try { if let v = _storage._radio {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -728,6 +1251,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
         if _storage._lastResult != rhs_storage._lastResult {return false}
         if _storage._ended != rhs_storage._ended {return false}
         if _storage._pendingWake != rhs_storage._pendingWake {return false}
+        if _storage._radio != rhs_storage._radio {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -739,7 +1263,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Leyline_V1_AutomationTrigger: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AutomationTrigger"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}schedule\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}schedule\0\u{1}carrier\0\u{1}record\0\u{1}job\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -760,6 +1284,45 @@ nonisolated extension Leyline_V1_AutomationTrigger: SwiftProtobuf.Message, Swift
           self.kind = .schedule(v)
         }
       }()
+      case 2: try {
+        var v: Leyline_V1_CarrierTrigger?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .carrier(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .carrier(v)
+        }
+      }()
+      case 3: try {
+        var v: Leyline_V1_RecordTrigger?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .record(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .record(v)
+        }
+      }()
+      case 4: try {
+        var v: Leyline_V1_JobTrigger?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .job(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .job(v)
+        }
+      }()
       default: break
       }
     }
@@ -770,14 +1333,228 @@ nonisolated extension Leyline_V1_AutomationTrigger: SwiftProtobuf.Message, Swift
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if case .schedule(let v)? = self.kind {
+    switch self.kind {
+    case .schedule?: try {
+      guard case .schedule(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
+    }()
+    case .carrier?: try {
+      guard case .carrier(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    }()
+    case .record?: try {
+      guard case .record(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .job?: try {
+      guard case .job(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case nil: break
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Leyline_V1_AutomationTrigger, rhs: Leyline_V1_AutomationTrigger) -> Bool {
     if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_CarrierTrigger: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CarrierTrigger"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}range\0\u{3}min_snr_db\0\u{3}min_hold_ms\0\u{3}hang_ms\0\u{1}exclude\0\u{1}edge\0\u{3}device_id\0\u{1}mode\0\u{1}band\0\u{1}channels\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._range) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.minSnrDb) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.minHoldMs) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.hangMs) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.exclude) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.edge) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.mode) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.band) }()
+      case 10: try { try decoder.decodeRepeatedMessageField(value: &self.channels) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._range {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if self.minSnrDb.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.minSnrDb, fieldNumber: 2)
+    }
+    if self.minHoldMs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.minHoldMs, fieldNumber: 3)
+    }
+    if self.hangMs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.hangMs, fieldNumber: 4)
+    }
+    if !self.exclude.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.exclude, fieldNumber: 5)
+    }
+    if self.edge != .unspecified {
+      try visitor.visitSingularEnumField(value: self.edge, fieldNumber: 6)
+    }
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 7)
+    }
+    if self.mode != .unspecified {
+      try visitor.visitSingularEnumField(value: self.mode, fieldNumber: 8)
+    }
+    if !self.band.isEmpty {
+      try visitor.visitSingularStringField(value: self.band, fieldNumber: 9)
+    }
+    if !self.channels.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.channels, fieldNumber: 10)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_CarrierTrigger, rhs: Leyline_V1_CarrierTrigger) -> Bool {
+    if lhs._range != rhs._range {return false}
+    if lhs.minSnrDb != rhs.minSnrDb {return false}
+    if lhs.minHoldMs != rhs.minHoldMs {return false}
+    if lhs.hangMs != rhs.hangMs {return false}
+    if lhs.exclude != rhs.exclude {return false}
+    if lhs.edge != rhs.edge {return false}
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.mode != rhs.mode {return false}
+    if lhs.band != rhs.band {return false}
+    if lhs.channels != rhs.channels {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_PlanChannel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PlanChannel"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}hz\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.hz) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if self.hz != 0 {
+      try visitor.visitSingularUInt64Field(value: self.hz, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_PlanChannel, rhs: Leyline_V1_PlanChannel) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.hz != rhs.hz {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_RecordTrigger: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RecordTrigger"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}job_id\0\u{1}protocol\0\u{1}predicate\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.jobID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.`protocol`) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._predicate) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.jobID.isEmpty {
+      try visitor.visitSingularStringField(value: self.jobID, fieldNumber: 1)
+    }
+    if !self.`protocol`.isEmpty {
+      try visitor.visitSingularStringField(value: self.`protocol`, fieldNumber: 2)
+    }
+    try { if let v = self._predicate {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_RecordTrigger, rhs: Leyline_V1_RecordTrigger) -> Bool {
+    if lhs.jobID != rhs.jobID {return false}
+    if lhs.`protocol` != rhs.`protocol` {return false}
+    if lhs._predicate != rhs._predicate {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_JobTrigger: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".JobTrigger"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}job_id\0\u{1}kind\0\u{1}states\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.jobID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 3: try { try decoder.decodeRepeatedEnumField(value: &self.states) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.jobID.isEmpty {
+      try visitor.visitSingularStringField(value: self.jobID, fieldNumber: 1)
+    }
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 2)
+    }
+    if !self.states.isEmpty {
+      try visitor.visitPackedEnumField(value: self.states, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_JobTrigger, rhs: Leyline_V1_JobTrigger) -> Bool {
+    if lhs.jobID != rhs.jobID {return false}
+    if lhs.kind != rhs.kind {return false}
+    if lhs.states != rhs.states {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -854,7 +1631,7 @@ nonisolated extension Leyline_V1_Schedule: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Leyline_V1_AutomationAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AutomationAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}wake\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}wake\0\u{1}listen\0\u{1}record\0\u{1}note\0\u{1}notify\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -875,6 +1652,58 @@ nonisolated extension Leyline_V1_AutomationAction: SwiftProtobuf.Message, SwiftP
           self.kind = .wake(v)
         }
       }()
+      case 2: try {
+        var v: Leyline_V1_ListenAction?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .listen(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .listen(v)
+        }
+      }()
+      case 3: try {
+        var v: Leyline_V1_RecordAction?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .record(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .record(v)
+        }
+      }()
+      case 4: try {
+        var v: Leyline_V1_NoteAction?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .note(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .note(v)
+        }
+      }()
+      case 5: try {
+        var v: Leyline_V1_NotifyAction?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .notify(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .notify(v)
+        }
+      }()
       default: break
       }
     }
@@ -885,14 +1714,186 @@ nonisolated extension Leyline_V1_AutomationAction: SwiftProtobuf.Message, SwiftP
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if case .wake(let v)? = self.kind {
+    switch self.kind {
+    case .wake?: try {
+      guard case .wake(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
+    }()
+    case .listen?: try {
+      guard case .listen(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    }()
+    case .record?: try {
+      guard case .record(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .note?: try {
+      guard case .note(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case .notify?: try {
+      guard case .notify(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case nil: break
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Leyline_V1_AutomationAction, rhs: Leyline_V1_AutomationAction) -> Bool {
     if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_ListenAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListenAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.policy) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.policy != .unspecified {
+      try visitor.visitSingularEnumField(value: self.policy, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_ListenAction, rhs: Leyline_V1_ListenAction) -> Bool {
+    if lhs.policy != rhs.policy {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_RecordAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RecordAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}hang_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.hangMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.hangMs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.hangMs, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_RecordAction, rhs: Leyline_V1_RecordAction) -> Bool {
+    if lhs.hangMs != rhs.hangMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_NoteAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NoteAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}template\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.template) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.template.isEmpty {
+      try visitor.visitSingularStringField(value: self.template, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_NoteAction, rhs: Leyline_V1_NoteAction) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.template != rhs.template {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_NotifyAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NotifyAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}macos_notification\0\u{1}webhook\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.target != nil {try decoder.handleConflictingOneOf()}
+          self.target = .macosNotification(v)
+        }
+      }()
+      case 2: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.target != nil {try decoder.handleConflictingOneOf()}
+          self.target = .webhook(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    switch self.target {
+    case .macosNotification?: try {
+      guard case .macosNotification(let v)? = self.target else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 1)
+    }()
+    case .webhook?: try {
+      guard case .webhook(let v)? = self.target else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_NotifyAction, rhs: Leyline_V1_NotifyAction) -> Bool {
+    if lhs.target != rhs.target {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1062,7 +2063,7 @@ nonisolated extension Leyline_V1_PendingWake: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Leyline_V1_AutomationEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AutomationEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}at_ns\0\u{1}text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}at_ns\0\u{1}text\0\u{1}carrier\0\u{1}edge\0\u{3}record_id\0\u{3}job_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1072,17 +2073,37 @@ nonisolated extension Leyline_V1_AutomationEvent: SwiftProtobuf.Message, SwiftPr
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularInt64Field(value: &self.atNs) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._carrier) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.edge) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.recordID) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.jobID) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if self.atNs != 0 {
       try visitor.visitSingularInt64Field(value: self.atNs, fieldNumber: 1)
     }
     if !self.text.isEmpty {
       try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    try { if let v = self._carrier {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    if self.edge != .unspecified {
+      try visitor.visitSingularEnumField(value: self.edge, fieldNumber: 4)
+    }
+    if !self.recordID.isEmpty {
+      try visitor.visitSingularStringField(value: self.recordID, fieldNumber: 5)
+    }
+    if !self.jobID.isEmpty {
+      try visitor.visitSingularStringField(value: self.jobID, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1090,9 +2111,147 @@ nonisolated extension Leyline_V1_AutomationEvent: SwiftProtobuf.Message, SwiftPr
   public static func ==(lhs: Leyline_V1_AutomationEvent, rhs: Leyline_V1_AutomationEvent) -> Bool {
     if lhs.atNs != rhs.atNs {return false}
     if lhs.text != rhs.text {return false}
+    if lhs._carrier != rhs._carrier {return false}
+    if lhs.edge != rhs.edge {return false}
+    if lhs.recordID != rhs.recordID {return false}
+    if lhs.jobID != rhs.jobID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Leyline_V1_AutomationCarrier: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AutomationCarrier"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}center_hz\0\u{3}bandwidth_hz\0\u{3}peak_snr_db\0\u{3}first_seen_ns\0\u{3}last_seen_ns\0\u{3}on_air\0\u{1}channel\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.centerHz) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.bandwidthHz) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.peakSnrDb) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.firstSeenNs) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.lastSeenNs) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.onAir) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.channel) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.centerHz != 0 {
+      try visitor.visitSingularUInt64Field(value: self.centerHz, fieldNumber: 1)
+    }
+    if self.bandwidthHz != 0 {
+      try visitor.visitSingularUInt32Field(value: self.bandwidthHz, fieldNumber: 2)
+    }
+    if self.peakSnrDb.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.peakSnrDb, fieldNumber: 3)
+    }
+    if self.firstSeenNs != 0 {
+      try visitor.visitSingularInt64Field(value: self.firstSeenNs, fieldNumber: 4)
+    }
+    if self.lastSeenNs != 0 {
+      try visitor.visitSingularInt64Field(value: self.lastSeenNs, fieldNumber: 5)
+    }
+    if self.onAir.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.onAir, fieldNumber: 6)
+    }
+    if !self.channel.isEmpty {
+      try visitor.visitSingularStringField(value: self.channel, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_AutomationCarrier, rhs: Leyline_V1_AutomationCarrier) -> Bool {
+    if lhs.centerHz != rhs.centerHz {return false}
+    if lhs.bandwidthHz != rhs.bandwidthHz {return false}
+    if lhs.peakSnrDb != rhs.peakSnrDb {return false}
+    if lhs.firstSeenNs != rhs.firstSeenNs {return false}
+    if lhs.lastSeenNs != rhs.lastSeenNs {return false}
+    if lhs.onAir != rhs.onAir {return false}
+    if lhs.channel != rhs.channel {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_AutomationRadio: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AutomationRadio"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}state\0\u{1}detail\0\u{3}since_ns\0\u{3}monitor_job_id\0\u{3}capture_id\0\u{1}carriers\0\u{3}listen_channel_id\0\u{3}listen_hz\0\u{3}record_job_ids\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.state) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.detail) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.sinceNs) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.monitorJobID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.captureID) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.carriers) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.listenChannelID) }()
+      case 8: try { try decoder.decodeSingularUInt64Field(value: &self.listenHz) }()
+      case 9: try { try decoder.decodeRepeatedStringField(value: &self.recordJobIds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.state != .unspecified {
+      try visitor.visitSingularEnumField(value: self.state, fieldNumber: 1)
+    }
+    if !self.detail.isEmpty {
+      try visitor.visitSingularStringField(value: self.detail, fieldNumber: 2)
+    }
+    if self.sinceNs != 0 {
+      try visitor.visitSingularInt64Field(value: self.sinceNs, fieldNumber: 3)
+    }
+    if !self.monitorJobID.isEmpty {
+      try visitor.visitSingularStringField(value: self.monitorJobID, fieldNumber: 4)
+    }
+    if !self.captureID.isEmpty {
+      try visitor.visitSingularStringField(value: self.captureID, fieldNumber: 5)
+    }
+    if !self.carriers.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.carriers, fieldNumber: 6)
+    }
+    if !self.listenChannelID.isEmpty {
+      try visitor.visitSingularStringField(value: self.listenChannelID, fieldNumber: 7)
+    }
+    if self.listenHz != 0 {
+      try visitor.visitSingularUInt64Field(value: self.listenHz, fieldNumber: 8)
+    }
+    if !self.recordJobIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.recordJobIds, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Leyline_V1_AutomationRadio, rhs: Leyline_V1_AutomationRadio) -> Bool {
+    if lhs.state != rhs.state {return false}
+    if lhs.detail != rhs.detail {return false}
+    if lhs.sinceNs != rhs.sinceNs {return false}
+    if lhs.monitorJobID != rhs.monitorJobID {return false}
+    if lhs.captureID != rhs.captureID {return false}
+    if lhs.carriers != rhs.carriers {return false}
+    if lhs.listenChannelID != rhs.listenChannelID {return false}
+    if lhs.listenHz != rhs.listenHz {return false}
+    if lhs.recordJobIds != rhs.recordJobIds {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Leyline_V1_AutomationRadio.State: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STATE_UNSPECIFIED\0\u{1}HOLDING\0\u{1}WAITING\0")
 }
 
 nonisolated extension Leyline_V1_CreateAutomationRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

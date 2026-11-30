@@ -440,7 +440,9 @@ actor JobStore {
     }
 
     func trim() {
-        var finished = order.filter { entries[$0]?.proto.state != .running }
+        // DEGRADED is live: a decode job, recording or held monitor waiting for its capture back
+        // is not a finished job to forget.
+        var finished = order.filter { entries[$0].map { !Self.isLive($0.proto.state) } ?? true }
         while finished.count > Self.keepFinished {
             let drop = finished.removeFirst()
             entries[drop] = nil

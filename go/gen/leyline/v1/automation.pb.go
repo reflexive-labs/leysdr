@@ -6,7 +6,9 @@
 // across a restart; it is the daemon's, not its creator's, and lives until it reaches a limit or a
 // client cancels it. One thing a `then` can do is wake the assistant: start a turn in a
 // conversation with the note the assistant wrote for itself and what happened
-// (docs/plans/automation.md, AU-2).
+// (docs/plans/automation.md, AU-2). A `when` on the radio (a carrier, a decoded record, a job)
+// fires as it happens rather than on a tick; a carrier `when` holds a monitor on its range for as
+// long as it is active, and yields the radio to a person who tunes it elsewhere (AU-3).
 //
 // Limits are counts and times, never money (docs/design/ai.md, "Deliberately not": prices, cost
 // estimates and budgets): every automation expires and has a most number of firings, and one that
@@ -87,6 +89,111 @@ func (AutomationState) EnumDescriptor() ([]byte, []int) {
 	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{0}
 }
 
+type CarrierEdge int32
+
+const (
+	CarrierEdge_CARRIER_EDGE_UNSPECIFIED CarrierEdge = 0 // UP
+	CarrierEdge_CARRIER_EDGE_UP          CarrierEdge = 1
+	CarrierEdge_CARRIER_EDGE_DOWN        CarrierEdge = 2
+	// Fires at the up edge; the down edge of the same carrier is told to the note and the wake as
+	// well, and is not another firing.
+	CarrierEdge_CARRIER_EDGE_BOTH CarrierEdge = 3
+)
+
+// Enum value maps for CarrierEdge.
+var (
+	CarrierEdge_name = map[int32]string{
+		0: "CARRIER_EDGE_UNSPECIFIED",
+		1: "CARRIER_EDGE_UP",
+		2: "CARRIER_EDGE_DOWN",
+		3: "CARRIER_EDGE_BOTH",
+	}
+	CarrierEdge_value = map[string]int32{
+		"CARRIER_EDGE_UNSPECIFIED": 0,
+		"CARRIER_EDGE_UP":          1,
+		"CARRIER_EDGE_DOWN":        2,
+		"CARRIER_EDGE_BOTH":        3,
+	}
+)
+
+func (x CarrierEdge) Enum() *CarrierEdge {
+	p := new(CarrierEdge)
+	*p = x
+	return p
+}
+
+func (x CarrierEdge) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CarrierEdge) Descriptor() protoreflect.EnumDescriptor {
+	return file_leyline_v1_automation_proto_enumTypes[1].Descriptor()
+}
+
+func (CarrierEdge) Type() protoreflect.EnumType {
+	return &file_leyline_v1_automation_proto_enumTypes[1]
+}
+
+func (x CarrierEdge) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CarrierEdge.Descriptor instead.
+func (CarrierEdge) EnumDescriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{1}
+}
+
+type ListenPolicy int32
+
+const (
+	ListenPolicy_LISTEN_POLICY_UNSPECIFIED ListenPolicy = 0 // FIRST_HOLDS
+	// The first carrier up holds the channel until it goes down; then the strongest one still up.
+	ListenPolicy_LISTEN_FIRST_HOLDS ListenPolicy = 1
+	// A carrier that comes up stronger than the one listened to takes the channel.
+	ListenPolicy_LISTEN_STRONGEST ListenPolicy = 2
+)
+
+// Enum value maps for ListenPolicy.
+var (
+	ListenPolicy_name = map[int32]string{
+		0: "LISTEN_POLICY_UNSPECIFIED",
+		1: "LISTEN_FIRST_HOLDS",
+		2: "LISTEN_STRONGEST",
+	}
+	ListenPolicy_value = map[string]int32{
+		"LISTEN_POLICY_UNSPECIFIED": 0,
+		"LISTEN_FIRST_HOLDS":        1,
+		"LISTEN_STRONGEST":          2,
+	}
+)
+
+func (x ListenPolicy) Enum() *ListenPolicy {
+	p := new(ListenPolicy)
+	*p = x
+	return p
+}
+
+func (x ListenPolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ListenPolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_leyline_v1_automation_proto_enumTypes[2].Descriptor()
+}
+
+func (ListenPolicy) Type() protoreflect.EnumType {
+	return &file_leyline_v1_automation_proto_enumTypes[2]
+}
+
+func (x ListenPolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ListenPolicy.Descriptor instead.
+func (ListenPolicy) EnumDescriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{2}
+}
+
 type AutomationEnd_Reason int32
 
 const (
@@ -129,11 +236,11 @@ func (x AutomationEnd_Reason) String() string {
 }
 
 func (AutomationEnd_Reason) Descriptor() protoreflect.EnumDescriptor {
-	return file_leyline_v1_automation_proto_enumTypes[1].Descriptor()
+	return file_leyline_v1_automation_proto_enumTypes[3].Descriptor()
 }
 
 func (AutomationEnd_Reason) Type() protoreflect.EnumType {
-	return &file_leyline_v1_automation_proto_enumTypes[1]
+	return &file_leyline_v1_automation_proto_enumTypes[3]
 }
 
 func (x AutomationEnd_Reason) Number() protoreflect.EnumNumber {
@@ -142,7 +249,58 @@ func (x AutomationEnd_Reason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AutomationEnd_Reason.Descriptor instead.
 func (AutomationEnd_Reason) EnumDescriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{6, 0}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{14, 0}
+}
+
+type AutomationRadio_State int32
+
+const (
+	AutomationRadio_STATE_UNSPECIFIED AutomationRadio_State = 0
+	AutomationRadio_HOLDING           AutomationRadio_State = 1 // its monitor is on the range
+	// Not on the range: a person tuned the radio elsewhere, no radio is free, or the radio went;
+	// `detail` says which and when it tries again.
+	AutomationRadio_WAITING AutomationRadio_State = 2
+)
+
+// Enum value maps for AutomationRadio_State.
+var (
+	AutomationRadio_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "HOLDING",
+		2: "WAITING",
+	}
+	AutomationRadio_State_value = map[string]int32{
+		"STATE_UNSPECIFIED": 0,
+		"HOLDING":           1,
+		"WAITING":           2,
+	}
+)
+
+func (x AutomationRadio_State) Enum() *AutomationRadio_State {
+	p := new(AutomationRadio_State)
+	*p = x
+	return p
+}
+
+func (x AutomationRadio_State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AutomationRadio_State) Descriptor() protoreflect.EnumDescriptor {
+	return file_leyline_v1_automation_proto_enumTypes[4].Descriptor()
+}
+
+func (AutomationRadio_State) Type() protoreflect.EnumType {
+	return &file_leyline_v1_automation_proto_enumTypes[4]
+}
+
+func (x AutomationRadio_State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AutomationRadio_State.Descriptor instead.
+func (AutomationRadio_State) EnumDescriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{18, 0}
 }
 
 // One automation, whole on every event and every reply.
@@ -169,7 +327,10 @@ type Automation struct {
 	Ended        *AutomationEnd `protobuf:"bytes,15,opt,name=ended,proto3" json:"ended,omitempty"`                             // set once the state is COMPLETED or CANCELLED
 	// Set while a wake waits for its conversation to be idle (a turn running, a question asked):
 	// what it will carry. One per automation; later firings fold into it.
-	PendingWake   *PendingWake `protobuf:"bytes,16,opt,name=pending_wake,json=pendingWake,proto3" json:"pending_wake,omitempty"`
+	PendingWake *PendingWake `protobuf:"bytes,16,opt,name=pending_wake,json=pendingWake,proto3" json:"pending_wake,omitempty"`
+	// For a carrier `when`: the radio it holds or waits for, the carriers up now and what listen
+	// and record are doing. Unset for every other `when`, and once the automation has ended.
+	Radio         *AutomationRadio `protobuf:"bytes,17,opt,name=radio,proto3" json:"radio,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -316,13 +477,22 @@ func (x *Automation) GetPendingWake() *PendingWake {
 	return nil
 }
 
-// What the automation waits for. Only a schedule today; the radio's events (a carrier coming up
-// or going down, a decoded record, a job ending) are AU-3's and arrive as further members.
+func (x *Automation) GetRadio() *AutomationRadio {
+	if x != nil {
+		return x.Radio
+	}
+	return nil
+}
+
+// What the automation waits for: the clock, or something on the radio.
 type AutomationTrigger struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*AutomationTrigger_Schedule
+	//	*AutomationTrigger_Carrier
+	//	*AutomationTrigger_Record
+	//	*AutomationTrigger_Job
 	Kind          isAutomationTrigger_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -374,6 +544,33 @@ func (x *AutomationTrigger) GetSchedule() *Schedule {
 	return nil
 }
 
+func (x *AutomationTrigger) GetCarrier() *CarrierTrigger {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationTrigger_Carrier); ok {
+			return x.Carrier
+		}
+	}
+	return nil
+}
+
+func (x *AutomationTrigger) GetRecord() *RecordTrigger {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationTrigger_Record); ok {
+			return x.Record
+		}
+	}
+	return nil
+}
+
+func (x *AutomationTrigger) GetJob() *JobTrigger {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationTrigger_Job); ok {
+			return x.Job
+		}
+	}
+	return nil
+}
+
 type isAutomationTrigger_Kind interface {
 	isAutomationTrigger_Kind()
 }
@@ -382,7 +579,326 @@ type AutomationTrigger_Schedule struct {
 	Schedule *Schedule `protobuf:"bytes,1,opt,name=schedule,proto3,oneof"`
 }
 
+type AutomationTrigger_Carrier struct {
+	Carrier *CarrierTrigger `protobuf:"bytes,2,opt,name=carrier,proto3,oneof"`
+}
+
+type AutomationTrigger_Record struct {
+	Record *RecordTrigger `protobuf:"bytes,3,opt,name=record,proto3,oneof"`
+}
+
+type AutomationTrigger_Job struct {
+	Job *JobTrigger `protobuf:"bytes,4,opt,name=job,proto3,oneof"`
+}
+
 func (*AutomationTrigger_Schedule) isAutomationTrigger_Kind() {}
+
+func (*AutomationTrigger_Carrier) isAutomationTrigger_Kind() {}
+
+func (*AutomationTrigger_Record) isAutomationTrigger_Kind() {}
+
+func (*AutomationTrigger_Job) isAutomationTrigger_Kind() {}
+
+// A carrier coming up or going down in a range. The daemon holds a monitor on the range (the
+// detector `ley monitor` uses) and folds its detections into carriers by `ley monitor`'s rules: a
+// carrier is up once its peak SNR has reached min_snr_db, it has been seen for min_hold_ms, and it
+// is not the skirt of a carrier 25 dB stronger one channel over; it is down after hang_ms with no
+// sighting. Each carrier fires once per up edge. The range must fit one capture, as a monitor's
+// must; a wider one is refused at create with the monitor's words.
+type CarrierTrigger struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Range     *FrequencyRange        `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
+	MinSnrDb  float64                `protobuf:"fixed64,2,opt,name=min_snr_db,json=minSnrDb,proto3" json:"min_snr_db,omitempty"`   // 0 = 8 dB, ley monitor's default
+	MinHoldMs uint32                 `protobuf:"varint,3,opt,name=min_hold_ms,json=minHoldMs,proto3" json:"min_hold_ms,omitempty"` // 0 = up at the first sighting that clears min_snr_db
+	HangMs    uint32                 `protobuf:"varint,4,opt,name=hang_ms,json=hangMs,proto3" json:"hang_ms,omitempty"`            // down after this long with no sighting; 0 = 2000
+	Exclude   []*FrequencyRange      `protobuf:"bytes,5,rep,name=exclude,proto3" json:"exclude,omitempty"`                         // a carrier centred in one of these never fires
+	Edge      CarrierEdge            `protobuf:"varint,6,opt,name=edge,proto3,enum=leyline.v1.CarrierEdge" json:"edge,omitempty"`  // UNSPECIFIED = UP
+	DeviceId  string                 `protobuf:"bytes,7,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`       // which radio; empty = the daemon picks
+	// What the band plan says about the range, as the client that made the automation read it: the
+	// daemon keeps no band plan. `mode` is what listen and record demodulate (unset = NFM); `band`
+	// and `channels` are the names a note and a wake print for a carrier.
+	Mode          DemodMode      `protobuf:"varint,8,opt,name=mode,proto3,enum=leyline.v1.DemodMode" json:"mode,omitempty"`
+	Band          string         `protobuf:"bytes,9,opt,name=band,proto3" json:"band,omitempty"` // "GMRS"
+	Channels      []*PlanChannel `protobuf:"bytes,10,rep,name=channels,proto3" json:"channels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CarrierTrigger) Reset() {
+	*x = CarrierTrigger{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CarrierTrigger) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CarrierTrigger) ProtoMessage() {}
+
+func (x *CarrierTrigger) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CarrierTrigger.ProtoReflect.Descriptor instead.
+func (*CarrierTrigger) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CarrierTrigger) GetRange() *FrequencyRange {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
+func (x *CarrierTrigger) GetMinSnrDb() float64 {
+	if x != nil {
+		return x.MinSnrDb
+	}
+	return 0
+}
+
+func (x *CarrierTrigger) GetMinHoldMs() uint32 {
+	if x != nil {
+		return x.MinHoldMs
+	}
+	return 0
+}
+
+func (x *CarrierTrigger) GetHangMs() uint32 {
+	if x != nil {
+		return x.HangMs
+	}
+	return 0
+}
+
+func (x *CarrierTrigger) GetExclude() []*FrequencyRange {
+	if x != nil {
+		return x.Exclude
+	}
+	return nil
+}
+
+func (x *CarrierTrigger) GetEdge() CarrierEdge {
+	if x != nil {
+		return x.Edge
+	}
+	return CarrierEdge_CARRIER_EDGE_UNSPECIFIED
+}
+
+func (x *CarrierTrigger) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *CarrierTrigger) GetMode() DemodMode {
+	if x != nil {
+		return x.Mode
+	}
+	return DemodMode_DEMOD_MODE_UNSPECIFIED
+}
+
+func (x *CarrierTrigger) GetBand() string {
+	if x != nil {
+		return x.Band
+	}
+	return ""
+}
+
+func (x *CarrierTrigger) GetChannels() []*PlanChannel {
+	if x != nil {
+		return x.Channels
+	}
+	return nil
+}
+
+// One channel of the band plan, by the word every table prints for it ("ch18", "wx3").
+type PlanChannel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Hz            uint64                 `protobuf:"varint,2,opt,name=hz,proto3" json:"hz,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanChannel) Reset() {
+	*x = PlanChannel{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanChannel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanChannel) ProtoMessage() {}
+
+func (x *PlanChannel) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanChannel.ProtoReflect.Descriptor instead.
+func (*PlanChannel) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *PlanChannel) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PlanChannel) GetHz() uint64 {
+	if x != nil {
+		return x.Hz
+	}
+	return 0
+}
+
+// A decoded record matching a predicate, as `ley watch` filters: one decode job's records, or any
+// job's of one protocol.
+type RecordTrigger struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"` // one decode job; or
+	Protocol      string                 `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"`        // every decode job of this protocol (the manifest's name)
+	Predicate     *Predicate             `protobuf:"bytes,3,opt,name=predicate,proto3" json:"predicate,omitempty"`      // unset matches every record
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordTrigger) Reset() {
+	*x = RecordTrigger{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordTrigger) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordTrigger) ProtoMessage() {}
+
+func (x *RecordTrigger) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordTrigger.ProtoReflect.Descriptor instead.
+func (*RecordTrigger) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RecordTrigger) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *RecordTrigger) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *RecordTrigger) GetPredicate() *Predicate {
+	if x != nil {
+		return x.Predicate
+	}
+	return nil
+}
+
+// A job reaching a state: one job, or every job of one kind. Fires once per job per state.
+type JobTrigger struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`                       // one job; or
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`                                      // every job of this kind: "scan", "decode", "record", "monitor"
+	States        []JobState             `protobuf:"varint,3,rep,packed,name=states,proto3,enum=leyline.v1.JobState" json:"states,omitempty"` // empty = COMPLETED, CANCELLED and FAILED
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobTrigger) Reset() {
+	*x = JobTrigger{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobTrigger) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobTrigger) ProtoMessage() {}
+
+func (x *JobTrigger) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobTrigger.ProtoReflect.Descriptor instead.
+func (*JobTrigger) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *JobTrigger) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *JobTrigger) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *JobTrigger) GetStates() []JobState {
+	if x != nil {
+		return x.States
+	}
+	return nil
+}
 
 // When a schedule fires. No cron strings: three kinds cover what was asked for.
 type Schedule struct {
@@ -399,7 +915,7 @@ type Schedule struct {
 
 func (x *Schedule) Reset() {
 	*x = Schedule{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[2]
+	mi := &file_leyline_v1_automation_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +927,7 @@ func (x *Schedule) String() string {
 func (*Schedule) ProtoMessage() {}
 
 func (x *Schedule) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[2]
+	mi := &file_leyline_v1_automation_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +940,7 @@ func (x *Schedule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Schedule.ProtoReflect.Descriptor instead.
 func (*Schedule) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{2}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Schedule) GetKind() isSchedule_Kind {
@@ -483,13 +999,17 @@ func (*Schedule_EveryMs) isSchedule_Kind() {}
 
 func (*Schedule_DailyAtMinute) isSchedule_Kind() {}
 
-// One thing the daemon does when the `when` fires. Only wake today; listen, record, note and
-// notify are AU-3's and arrive as further members.
+// One thing the daemon does when the `when` fires. listen and record act on a carrier, so they
+// need a carrier `when` whose edge is UP or BOTH.
 type AutomationAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*AutomationAction_Wake
+	//	*AutomationAction_Listen
+	//	*AutomationAction_Record
+	//	*AutomationAction_Note
+	//	*AutomationAction_Notify
 	Kind          isAutomationAction_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -497,7 +1017,7 @@ type AutomationAction struct {
 
 func (x *AutomationAction) Reset() {
 	*x = AutomationAction{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[3]
+	mi := &file_leyline_v1_automation_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -509,7 +1029,7 @@ func (x *AutomationAction) String() string {
 func (*AutomationAction) ProtoMessage() {}
 
 func (x *AutomationAction) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[3]
+	mi := &file_leyline_v1_automation_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +1042,7 @@ func (x *AutomationAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomationAction.ProtoReflect.Descriptor instead.
 func (*AutomationAction) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{3}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AutomationAction) GetKind() isAutomationAction_Kind {
@@ -541,6 +1061,42 @@ func (x *AutomationAction) GetWake() *WakeAction {
 	return nil
 }
 
+func (x *AutomationAction) GetListen() *ListenAction {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationAction_Listen); ok {
+			return x.Listen
+		}
+	}
+	return nil
+}
+
+func (x *AutomationAction) GetRecord() *RecordAction {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationAction_Record); ok {
+			return x.Record
+		}
+	}
+	return nil
+}
+
+func (x *AutomationAction) GetNote() *NoteAction {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationAction_Note); ok {
+			return x.Note
+		}
+	}
+	return nil
+}
+
+func (x *AutomationAction) GetNotify() *NotifyAction {
+	if x != nil {
+		if x, ok := x.Kind.(*AutomationAction_Notify); ok {
+			return x.Notify
+		}
+	}
+	return nil
+}
+
 type isAutomationAction_Kind interface {
 	isAutomationAction_Kind()
 }
@@ -549,7 +1105,267 @@ type AutomationAction_Wake struct {
 	Wake *WakeAction `protobuf:"bytes,1,opt,name=wake,proto3,oneof"`
 }
 
+type AutomationAction_Listen struct {
+	Listen *ListenAction `protobuf:"bytes,2,opt,name=listen,proto3,oneof"`
+}
+
+type AutomationAction_Record struct {
+	Record *RecordAction `protobuf:"bytes,3,opt,name=record,proto3,oneof"`
+}
+
+type AutomationAction_Note struct {
+	Note *NoteAction `protobuf:"bytes,4,opt,name=note,proto3,oneof"`
+}
+
+type AutomationAction_Notify struct {
+	Notify *NotifyAction `protobuf:"bytes,5,opt,name=notify,proto3,oneof"`
+}
+
 func (*AutomationAction_Wake) isAutomationAction_Kind() {}
+
+func (*AutomationAction_Listen) isAutomationAction_Kind() {}
+
+func (*AutomationAction_Record) isAutomationAction_Kind() {}
+
+func (*AutomationAction_Note) isAutomationAction_Kind() {}
+
+func (*AutomationAction_Notify) isAutomationAction_Kind() {}
+
+// Put the owner's listening channel on the carrier, inside the capture the automation holds, in
+// the trigger's mode. The owner is whoever started the automation's conversation, else the client
+// that made it; when the owner has no channel on that capture, the automation keeps one of its own
+// there, playing on the daemon's speakers, until it ends.
+type ListenAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Policy        ListenPolicy           `protobuf:"varint,1,opt,name=policy,proto3,enum=leyline.v1.ListenPolicy" json:"policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListenAction) Reset() {
+	*x = ListenAction{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListenAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListenAction) ProtoMessage() {}
+
+func (x *ListenAction) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListenAction.ProtoReflect.Descriptor instead.
+func (*ListenAction) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListenAction) GetPolicy() ListenPolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return ListenPolicy_LISTEN_POLICY_UNSPECIFIED
+}
+
+// Record the carrier: a squelch-gated record job on its frequency, in the trigger's mode, that
+// ends hang_ms after the carrier's down edge. A recording that heard nothing is discarded as any
+// is. An automation runs at most 3 recordings at once; a carrier beyond that is not recorded and
+// the firing says so.
+type RecordAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HangMs        uint32                 `protobuf:"varint,1,opt,name=hang_ms,json=hangMs,proto3" json:"hang_ms,omitempty"` // after the down edge; 0 = 500
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordAction) Reset() {
+	*x = RecordAction{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordAction) ProtoMessage() {}
+
+func (x *RecordAction) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordAction.ProtoReflect.Descriptor instead.
+func (*RecordAction) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RecordAction) GetHangMs() uint32 {
+	if x != nil {
+		return x.HangMs
+	}
+	return 0
+}
+
+// Append one line to a note (ley://notes/<name>), from a template over the event's fields:
+// {time} {date} {frequency} {mhz} {band} {channel} {snr} {held} {on_air} {edge} {automation}
+// {record} {job} {state} {event}; an unknown field is left as written. Empty template = {time}
+// {event}.
+type NoteAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`         // the note's file name, as Notes.AppendNote takes it
+	Template      string                 `protobuf:"bytes,2,opt,name=template,proto3" json:"template,omitempty"` // at most 1000 characters, one line
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NoteAction) Reset() {
+	*x = NoteAction{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NoteAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NoteAction) ProtoMessage() {}
+
+func (x *NoteAction) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NoteAction.ProtoReflect.Descriptor instead.
+func (*NoteAction) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *NoteAction) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NoteAction) GetTemplate() string {
+	if x != nil {
+		return x.Template
+	}
+	return ""
+}
+
+// Tell somebody outside: a macOS notification on the daemon's machine, or a webhook POST of the
+// automation event as proto3 JSON. No shell hook: that is for a person to set up with ley watch.
+type NotifyAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Target:
+	//
+	//	*NotifyAction_MacosNotification
+	//	*NotifyAction_Webhook
+	Target        isNotifyAction_Target `protobuf_oneof:"target"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyAction) Reset() {
+	*x = NotifyAction{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyAction) ProtoMessage() {}
+
+func (x *NotifyAction) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyAction.ProtoReflect.Descriptor instead.
+func (*NotifyAction) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *NotifyAction) GetTarget() isNotifyAction_Target {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *NotifyAction) GetMacosNotification() bool {
+	if x != nil {
+		if x, ok := x.Target.(*NotifyAction_MacosNotification); ok {
+			return x.MacosNotification
+		}
+	}
+	return false
+}
+
+func (x *NotifyAction) GetWebhook() string {
+	if x != nil {
+		if x, ok := x.Target.(*NotifyAction_Webhook); ok {
+			return x.Webhook
+		}
+	}
+	return ""
+}
+
+type isNotifyAction_Target interface {
+	isNotifyAction_Target()
+}
+
+type NotifyAction_MacosNotification struct {
+	MacosNotification bool `protobuf:"varint,1,opt,name=macos_notification,json=macosNotification,proto3,oneof"`
+}
+
+type NotifyAction_Webhook struct {
+	Webhook string `protobuf:"bytes,2,opt,name=webhook,proto3,oneof"` // an http(s) URL
+}
+
+func (*NotifyAction_MacosNotification) isNotifyAction_Target() {}
+
+func (*NotifyAction_Webhook) isNotifyAction_Target() {}
 
 // Start a turn in the automation's conversation (UserMessage.origin a wake): the daemon writes
 // a block that says which automation, its note, what happened and what else it did, and the
@@ -563,7 +1379,7 @@ type WakeAction struct {
 
 func (x *WakeAction) Reset() {
 	*x = WakeAction{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[4]
+	mi := &file_leyline_v1_automation_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -575,7 +1391,7 @@ func (x *WakeAction) String() string {
 func (*WakeAction) ProtoMessage() {}
 
 func (x *WakeAction) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[4]
+	mi := &file_leyline_v1_automation_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -588,7 +1404,7 @@ func (x *WakeAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WakeAction.ProtoReflect.Descriptor instead.
 func (*WakeAction) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{4}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WakeAction) GetNote() string {
@@ -610,7 +1426,7 @@ type FiringResult struct {
 
 func (x *FiringResult) Reset() {
 	*x = FiringResult{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[5]
+	mi := &file_leyline_v1_automation_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +1438,7 @@ func (x *FiringResult) String() string {
 func (*FiringResult) ProtoMessage() {}
 
 func (x *FiringResult) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[5]
+	mi := &file_leyline_v1_automation_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +1451,7 @@ func (x *FiringResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FiringResult.ProtoReflect.Descriptor instead.
 func (*FiringResult) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{5}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *FiringResult) GetAtNs() int64 {
@@ -672,7 +1488,7 @@ type AutomationEnd struct {
 
 func (x *AutomationEnd) Reset() {
 	*x = AutomationEnd{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[6]
+	mi := &file_leyline_v1_automation_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -684,7 +1500,7 @@ func (x *AutomationEnd) String() string {
 func (*AutomationEnd) ProtoMessage() {}
 
 func (x *AutomationEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[6]
+	mi := &file_leyline_v1_automation_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -697,7 +1513,7 @@ func (x *AutomationEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomationEnd.ProtoReflect.Descriptor instead.
 func (*AutomationEnd) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{6}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AutomationEnd) GetReason() AutomationEnd_Reason {
@@ -740,7 +1556,7 @@ type PendingWake struct {
 
 func (x *PendingWake) Reset() {
 	*x = PendingWake{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[7]
+	mi := &file_leyline_v1_automation_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -752,7 +1568,7 @@ func (x *PendingWake) String() string {
 func (*PendingWake) ProtoMessage() {}
 
 func (x *PendingWake) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[7]
+	mi := &file_leyline_v1_automation_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -765,7 +1581,7 @@ func (x *PendingWake) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingWake.ProtoReflect.Descriptor instead.
 func (*PendingWake) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{7}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PendingWake) GetEvents() []*AutomationEvent {
@@ -784,16 +1600,21 @@ func (x *PendingWake) GetDropped() uint32 {
 
 // One thing that happened that a wake tells the assistant about.
 type AutomationEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AtNs          int64                  `protobuf:"varint,1,opt,name=at_ns,json=atNs,proto3" json:"at_ns,omitempty"` // CLOCK_REALTIME
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`              // in words: "the schedule fired (every 1 h)"
+	state protoimpl.MessageState `protogen:"open.v1"`
+	AtNs  int64                  `protobuf:"varint,1,opt,name=at_ns,json=atNs,proto3" json:"at_ns,omitempty"` // CLOCK_REALTIME
+	Text  string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`              // in words: "the schedule fired (every 1 h)"
+	// For a carrier `when`: the carrier and which edge.
+	Carrier       *AutomationCarrier `protobuf:"bytes,3,opt,name=carrier,proto3" json:"carrier,omitempty"`
+	Edge          CarrierEdge        `protobuf:"varint,4,opt,name=edge,proto3,enum=leyline.v1.CarrierEdge" json:"edge,omitempty"`
+	RecordId      string             `protobuf:"bytes,5,opt,name=record_id,json=recordId,proto3" json:"record_id,omitempty"` // for a record `when`: the record that matched
+	JobId         string             `protobuf:"bytes,6,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`          // for a job `when`: the job; for a record `when`: its decode job
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AutomationEvent) Reset() {
 	*x = AutomationEvent{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[8]
+	mi := &file_leyline_v1_automation_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -805,7 +1626,7 @@ func (x *AutomationEvent) String() string {
 func (*AutomationEvent) ProtoMessage() {}
 
 func (x *AutomationEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[8]
+	mi := &file_leyline_v1_automation_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -818,7 +1639,7 @@ func (x *AutomationEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomationEvent.ProtoReflect.Descriptor instead.
 func (*AutomationEvent) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{8}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AutomationEvent) GetAtNs() int64 {
@@ -835,22 +1656,257 @@ func (x *AutomationEvent) GetText() string {
 	return ""
 }
 
+func (x *AutomationEvent) GetCarrier() *AutomationCarrier {
+	if x != nil {
+		return x.Carrier
+	}
+	return nil
+}
+
+func (x *AutomationEvent) GetEdge() CarrierEdge {
+	if x != nil {
+		return x.Edge
+	}
+	return CarrierEdge_CARRIER_EDGE_UNSPECIFIED
+}
+
+func (x *AutomationEvent) GetRecordId() string {
+	if x != nil {
+		return x.RecordId
+	}
+	return ""
+}
+
+func (x *AutomationEvent) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+// A carrier the automation's fold holds: up, or just gone down.
+type AutomationCarrier struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	CenterHz    uint64                 `protobuf:"varint,1,opt,name=center_hz,json=centerHz,proto3" json:"center_hz,omitempty"` // the strongest reading's centre
+	BandwidthHz uint32                 `protobuf:"varint,2,opt,name=bandwidth_hz,json=bandwidthHz,proto3" json:"bandwidth_hz,omitempty"`
+	PeakSnrDb   float64                `protobuf:"fixed64,3,opt,name=peak_snr_db,json=peakSnrDb,proto3" json:"peak_snr_db,omitempty"`
+	FirstSeenNs int64                  `protobuf:"varint,4,opt,name=first_seen_ns,json=firstSeenNs,proto3" json:"first_seen_ns,omitempty"` // CLOCK_REALTIME
+	LastSeenNs  int64                  `protobuf:"varint,5,opt,name=last_seen_ns,json=lastSeenNs,proto3" json:"last_seen_ns,omitempty"`    // CLOCK_REALTIME
+	// The detector's looks over looks_possible, ley monitor's ON AIR: the share of the monitor's
+	// rows up to its last sighting that saw it.
+	OnAir         float64 `protobuf:"fixed64,6,opt,name=on_air,json=onAir,proto3" json:"on_air,omitempty"`
+	Channel       string  `protobuf:"bytes,7,opt,name=channel,proto3" json:"channel,omitempty"` // the plan channel on it (CarrierTrigger.channels), or empty
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AutomationCarrier) Reset() {
+	*x = AutomationCarrier{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AutomationCarrier) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AutomationCarrier) ProtoMessage() {}
+
+func (x *AutomationCarrier) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AutomationCarrier.ProtoReflect.Descriptor instead.
+func (*AutomationCarrier) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *AutomationCarrier) GetCenterHz() uint64 {
+	if x != nil {
+		return x.CenterHz
+	}
+	return 0
+}
+
+func (x *AutomationCarrier) GetBandwidthHz() uint32 {
+	if x != nil {
+		return x.BandwidthHz
+	}
+	return 0
+}
+
+func (x *AutomationCarrier) GetPeakSnrDb() float64 {
+	if x != nil {
+		return x.PeakSnrDb
+	}
+	return 0
+}
+
+func (x *AutomationCarrier) GetFirstSeenNs() int64 {
+	if x != nil {
+		return x.FirstSeenNs
+	}
+	return 0
+}
+
+func (x *AutomationCarrier) GetLastSeenNs() int64 {
+	if x != nil {
+		return x.LastSeenNs
+	}
+	return 0
+}
+
+func (x *AutomationCarrier) GetOnAir() float64 {
+	if x != nil {
+		return x.OnAir
+	}
+	return 0
+}
+
+func (x *AutomationCarrier) GetChannel() string {
+	if x != nil {
+		return x.Channel
+	}
+	return ""
+}
+
+// How a carrier automation holds the radio.
+type AutomationRadio struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State AutomationRadio_State  `protobuf:"varint,1,opt,name=state,proto3,enum=leyline.v1.AutomationRadio_State" json:"state,omitempty"`
+	// In words: "watching 462.550 to 467.725 MHz on NESDR SMArt v5", "waiting for the radio: the
+	// app tuned NESDR SMArt v5 to 146.520 MHz; it goes back once nobody is using the radio".
+	Detail          string               `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	SinceNs         int64                `protobuf:"varint,3,opt,name=since_ns,json=sinceNs,proto3" json:"since_ns,omitempty"`                          // CLOCK_REALTIME, when the state last changed
+	MonitorJobId    string               `protobuf:"bytes,4,opt,name=monitor_job_id,json=monitorJobId,proto3" json:"monitor_job_id,omitempty"`          // the MONITOR job that holds the range
+	CaptureId       string               `protobuf:"bytes,5,opt,name=capture_id,json=captureId,proto3" json:"capture_id,omitempty"`                     // empty while it has no capture
+	Carriers        []*AutomationCarrier `protobuf:"bytes,6,rep,name=carriers,proto3" json:"carriers,omitempty"`                                        // up now
+	ListenChannelId string               `protobuf:"bytes,7,opt,name=listen_channel_id,json=listenChannelId,proto3" json:"listen_channel_id,omitempty"` // the channel listen tuned last, while it still exists
+	ListenHz        uint64               `protobuf:"varint,8,opt,name=listen_hz,json=listenHz,proto3" json:"listen_hz,omitempty"`                       // the carrier it is on; 0 when listen holds none
+	RecordJobIds    []string             `protobuf:"bytes,9,rep,name=record_job_ids,json=recordJobIds,proto3" json:"record_job_ids,omitempty"`          // the recordings it is running now
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *AutomationRadio) Reset() {
+	*x = AutomationRadio{}
+	mi := &file_leyline_v1_automation_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AutomationRadio) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AutomationRadio) ProtoMessage() {}
+
+func (x *AutomationRadio) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_automation_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AutomationRadio.ProtoReflect.Descriptor instead.
+func (*AutomationRadio) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *AutomationRadio) GetState() AutomationRadio_State {
+	if x != nil {
+		return x.State
+	}
+	return AutomationRadio_STATE_UNSPECIFIED
+}
+
+func (x *AutomationRadio) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *AutomationRadio) GetSinceNs() int64 {
+	if x != nil {
+		return x.SinceNs
+	}
+	return 0
+}
+
+func (x *AutomationRadio) GetMonitorJobId() string {
+	if x != nil {
+		return x.MonitorJobId
+	}
+	return ""
+}
+
+func (x *AutomationRadio) GetCaptureId() string {
+	if x != nil {
+		return x.CaptureId
+	}
+	return ""
+}
+
+func (x *AutomationRadio) GetCarriers() []*AutomationCarrier {
+	if x != nil {
+		return x.Carriers
+	}
+	return nil
+}
+
+func (x *AutomationRadio) GetListenChannelId() string {
+	if x != nil {
+		return x.ListenChannelId
+	}
+	return ""
+}
+
+func (x *AutomationRadio) GetListenHz() uint64 {
+	if x != nil {
+		return x.ListenHz
+	}
+	return 0
+}
+
+func (x *AutomationRadio) GetRecordJobIds() []string {
+	if x != nil {
+		return x.RecordJobIds
+	}
+	return nil
+}
+
 // Empty limits take the defaults: 24 hours and 100 firings. lasts_ms is at most 7 days.
 type CreateAutomationRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	ConversationId string                 `protobuf:"bytes,2,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"` // required while wake is the only action
-	When           *AutomationTrigger     `protobuf:"bytes,3,opt,name=when,proto3" json:"when,omitempty"`
-	Then           []*AutomationAction    `protobuf:"bytes,4,rep,name=then,proto3" json:"then,omitempty"`
-	LastsMs        int64                  `protobuf:"varint,5,opt,name=lasts_ms,json=lastsMs,proto3" json:"lasts_ms,omitempty"`          // 0 = 24 h; at most 7 days
-	MaxFirings     uint32                 `protobuf:"varint,6,opt,name=max_firings,json=maxFirings,proto3" json:"max_firings,omitempty"` // 0 = 100
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Required with a wake. Without one it is optional, and names whose listening channel listen moves.
+	ConversationId string              `protobuf:"bytes,2,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	When           *AutomationTrigger  `protobuf:"bytes,3,opt,name=when,proto3" json:"when,omitempty"`
+	Then           []*AutomationAction `protobuf:"bytes,4,rep,name=then,proto3" json:"then,omitempty"`
+	LastsMs        int64               `protobuf:"varint,5,opt,name=lasts_ms,json=lastsMs,proto3" json:"lasts_ms,omitempty"`          // 0 = 24 h; at most 7 days
+	MaxFirings     uint32              `protobuf:"varint,6,opt,name=max_firings,json=maxFirings,proto3" json:"max_firings,omitempty"` // 0 = 100
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateAutomationRequest) Reset() {
 	*x = CreateAutomationRequest{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[9]
+	mi := &file_leyline_v1_automation_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -862,7 +1918,7 @@ func (x *CreateAutomationRequest) String() string {
 func (*CreateAutomationRequest) ProtoMessage() {}
 
 func (x *CreateAutomationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[9]
+	mi := &file_leyline_v1_automation_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -875,7 +1931,7 @@ func (x *CreateAutomationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAutomationRequest.ProtoReflect.Descriptor instead.
 func (*CreateAutomationRequest) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{9}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateAutomationRequest) GetName() string {
@@ -929,7 +1985,7 @@ type AutomationRef struct {
 
 func (x *AutomationRef) Reset() {
 	*x = AutomationRef{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[10]
+	mi := &file_leyline_v1_automation_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -941,7 +1997,7 @@ func (x *AutomationRef) String() string {
 func (*AutomationRef) ProtoMessage() {}
 
 func (x *AutomationRef) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[10]
+	mi := &file_leyline_v1_automation_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -954,7 +2010,7 @@ func (x *AutomationRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomationRef.ProtoReflect.Descriptor instead.
 func (*AutomationRef) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{10}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AutomationRef) GetAutomationId() string {
@@ -972,7 +2028,7 @@ type ListAutomationsRequest struct {
 
 func (x *ListAutomationsRequest) Reset() {
 	*x = ListAutomationsRequest{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[11]
+	mi := &file_leyline_v1_automation_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -984,7 +2040,7 @@ func (x *ListAutomationsRequest) String() string {
 func (*ListAutomationsRequest) ProtoMessage() {}
 
 func (x *ListAutomationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[11]
+	mi := &file_leyline_v1_automation_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -997,7 +2053,7 @@ func (x *ListAutomationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAutomationsRequest.ProtoReflect.Descriptor instead.
 func (*ListAutomationsRequest) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{11}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{21}
 }
 
 type ListAutomationsResponse struct {
@@ -1009,7 +2065,7 @@ type ListAutomationsResponse struct {
 
 func (x *ListAutomationsResponse) Reset() {
 	*x = ListAutomationsResponse{}
-	mi := &file_leyline_v1_automation_proto_msgTypes[12]
+	mi := &file_leyline_v1_automation_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1021,7 +2077,7 @@ func (x *ListAutomationsResponse) String() string {
 func (*ListAutomationsResponse) ProtoMessage() {}
 
 func (x *ListAutomationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_automation_proto_msgTypes[12]
+	mi := &file_leyline_v1_automation_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1034,7 +2090,7 @@ func (x *ListAutomationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAutomationsResponse.ProtoReflect.Descriptor instead.
 func (*ListAutomationsResponse) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{12}
+	return file_leyline_v1_automation_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListAutomationsResponse) GetAutomations() []*Automation {
@@ -1049,7 +2105,7 @@ var File_leyline_v1_automation_proto protoreflect.FileDescriptor
 const file_leyline_v1_automation_proto_rawDesc = "" +
 	"\n" +
 	"\x1bleyline/v1/automation.proto\x12\n" +
-	"leyline.v1\x1a\x17leyline/v1/common.proto\"\xb8\x05\n" +
+	"leyline.v1\x1a\x17leyline/v1/common.proto\x1a\x17leyline/v1/decode.proto\x1a\x15leyline/v1/jobs.proto\"\xeb\x05\n" +
 	"\n" +
 	"Automation\x12#\n" +
 	"\rautomation_id\x18\x01 \x01(\tR\fautomationId\x12\x12\n" +
@@ -1071,19 +2127,64 @@ const file_leyline_v1_automation_proto_rawDesc = "" +
 	"\vlast_result\x18\x0e \x01(\v2\x18.leyline.v1.FiringResultR\n" +
 	"lastResult\x12/\n" +
 	"\x05ended\x18\x0f \x01(\v2\x19.leyline.v1.AutomationEndR\x05ended\x12:\n" +
-	"\fpending_wake\x18\x10 \x01(\v2\x17.leyline.v1.PendingWakeR\vpendingWake\"O\n" +
+	"\fpending_wake\x18\x10 \x01(\v2\x17.leyline.v1.PendingWakeR\vpendingWake\x121\n" +
+	"\x05radio\x18\x11 \x01(\v2\x1b.leyline.v1.AutomationRadioR\x05radio\"\xe8\x01\n" +
 	"\x11AutomationTrigger\x122\n" +
-	"\bschedule\x18\x01 \x01(\v2\x14.leyline.v1.ScheduleH\x00R\bscheduleB\x06\n" +
-	"\x04kind\"y\n" +
+	"\bschedule\x18\x01 \x01(\v2\x14.leyline.v1.ScheduleH\x00R\bschedule\x126\n" +
+	"\acarrier\x18\x02 \x01(\v2\x1a.leyline.v1.CarrierTriggerH\x00R\acarrier\x123\n" +
+	"\x06record\x18\x03 \x01(\v2\x19.leyline.v1.RecordTriggerH\x00R\x06record\x12*\n" +
+	"\x03job\x18\x04 \x01(\v2\x16.leyline.v1.JobTriggerH\x00R\x03jobB\x06\n" +
+	"\x04kind\"\x8d\x03\n" +
+	"\x0eCarrierTrigger\x120\n" +
+	"\x05range\x18\x01 \x01(\v2\x1a.leyline.v1.FrequencyRangeR\x05range\x12\x1c\n" +
+	"\n" +
+	"min_snr_db\x18\x02 \x01(\x01R\bminSnrDb\x12\x1e\n" +
+	"\vmin_hold_ms\x18\x03 \x01(\rR\tminHoldMs\x12\x17\n" +
+	"\ahang_ms\x18\x04 \x01(\rR\x06hangMs\x124\n" +
+	"\aexclude\x18\x05 \x03(\v2\x1a.leyline.v1.FrequencyRangeR\aexclude\x12+\n" +
+	"\x04edge\x18\x06 \x01(\x0e2\x17.leyline.v1.CarrierEdgeR\x04edge\x12\x1b\n" +
+	"\tdevice_id\x18\a \x01(\tR\bdeviceId\x12)\n" +
+	"\x04mode\x18\b \x01(\x0e2\x15.leyline.v1.DemodModeR\x04mode\x12\x12\n" +
+	"\x04band\x18\t \x01(\tR\x04band\x123\n" +
+	"\bchannels\x18\n" +
+	" \x03(\v2\x17.leyline.v1.PlanChannelR\bchannels\"1\n" +
+	"\vPlanChannel\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02hz\x18\x02 \x01(\x04R\x02hz\"w\n" +
+	"\rRecordTrigger\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1a\n" +
+	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x123\n" +
+	"\tpredicate\x18\x03 \x01(\v2\x15.leyline.v1.PredicateR\tpredicate\"e\n" +
+	"\n" +
+	"JobTrigger\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12,\n" +
+	"\x06states\x18\x03 \x03(\x0e2\x14.leyline.v1.JobStateR\x06states\"y\n" +
 	"\bSchedule\x12\x1e\n" +
 	"\n" +
 	"once_at_ns\x18\x01 \x01(\x03H\x00R\bonceAtNs\x12\x1b\n" +
 	"\bevery_ms\x18\x02 \x01(\x03H\x00R\aeveryMs\x12(\n" +
 	"\x0fdaily_at_minute\x18\x03 \x01(\rH\x00R\rdailyAtMinuteB\x06\n" +
-	"\x04kind\"H\n" +
+	"\x04kind\"\x92\x02\n" +
 	"\x10AutomationAction\x12,\n" +
-	"\x04wake\x18\x01 \x01(\v2\x16.leyline.v1.WakeActionH\x00R\x04wakeB\x06\n" +
-	"\x04kind\" \n" +
+	"\x04wake\x18\x01 \x01(\v2\x16.leyline.v1.WakeActionH\x00R\x04wake\x122\n" +
+	"\x06listen\x18\x02 \x01(\v2\x18.leyline.v1.ListenActionH\x00R\x06listen\x122\n" +
+	"\x06record\x18\x03 \x01(\v2\x18.leyline.v1.RecordActionH\x00R\x06record\x12,\n" +
+	"\x04note\x18\x04 \x01(\v2\x16.leyline.v1.NoteActionH\x00R\x04note\x122\n" +
+	"\x06notify\x18\x05 \x01(\v2\x18.leyline.v1.NotifyActionH\x00R\x06notifyB\x06\n" +
+	"\x04kind\"@\n" +
+	"\fListenAction\x120\n" +
+	"\x06policy\x18\x01 \x01(\x0e2\x18.leyline.v1.ListenPolicyR\x06policy\"'\n" +
+	"\fRecordAction\x12\x17\n" +
+	"\ahang_ms\x18\x01 \x01(\rR\x06hangMs\"<\n" +
+	"\n" +
+	"NoteAction\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\btemplate\x18\x02 \x01(\tR\btemplate\"e\n" +
+	"\fNotifyAction\x12/\n" +
+	"\x12macos_notification\x18\x01 \x01(\bH\x00R\x11macosNotification\x12\x1a\n" +
+	"\awebhook\x18\x02 \x01(\tH\x00R\awebhookB\b\n" +
+	"\x06target\" \n" +
 	"\n" +
 	"WakeAction\x12\x12\n" +
 	"\x04note\x18\x01 \x01(\tR\x04note\"l\n" +
@@ -1105,10 +2206,38 @@ const file_leyline_v1_automation_proto_rawDesc = "" +
 	"\x11CONVERSATION_GONE\x10\x05\"\\\n" +
 	"\vPendingWake\x123\n" +
 	"\x06events\x18\x01 \x03(\v2\x1b.leyline.v1.AutomationEventR\x06events\x12\x18\n" +
-	"\adropped\x18\x02 \x01(\rR\adropped\":\n" +
+	"\adropped\x18\x02 \x01(\rR\adropped\"\xd4\x01\n" +
 	"\x0fAutomationEvent\x12\x13\n" +
 	"\x05at_ns\x18\x01 \x01(\x03R\x04atNs\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xf7\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x127\n" +
+	"\acarrier\x18\x03 \x01(\v2\x1d.leyline.v1.AutomationCarrierR\acarrier\x12+\n" +
+	"\x04edge\x18\x04 \x01(\x0e2\x17.leyline.v1.CarrierEdgeR\x04edge\x12\x1b\n" +
+	"\trecord_id\x18\x05 \x01(\tR\brecordId\x12\x15\n" +
+	"\x06job_id\x18\x06 \x01(\tR\x05jobId\"\xea\x01\n" +
+	"\x11AutomationCarrier\x12\x1b\n" +
+	"\tcenter_hz\x18\x01 \x01(\x04R\bcenterHz\x12!\n" +
+	"\fbandwidth_hz\x18\x02 \x01(\rR\vbandwidthHz\x12\x1e\n" +
+	"\vpeak_snr_db\x18\x03 \x01(\x01R\tpeakSnrDb\x12\"\n" +
+	"\rfirst_seen_ns\x18\x04 \x01(\x03R\vfirstSeenNs\x12 \n" +
+	"\flast_seen_ns\x18\x05 \x01(\x03R\n" +
+	"lastSeenNs\x12\x15\n" +
+	"\x06on_air\x18\x06 \x01(\x01R\x05onAir\x12\x18\n" +
+	"\achannel\x18\a \x01(\tR\achannel\"\xa6\x03\n" +
+	"\x0fAutomationRadio\x127\n" +
+	"\x05state\x18\x01 \x01(\x0e2!.leyline.v1.AutomationRadio.StateR\x05state\x12\x16\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x19\n" +
+	"\bsince_ns\x18\x03 \x01(\x03R\asinceNs\x12$\n" +
+	"\x0emonitor_job_id\x18\x04 \x01(\tR\fmonitorJobId\x12\x1d\n" +
+	"\n" +
+	"capture_id\x18\x05 \x01(\tR\tcaptureId\x129\n" +
+	"\bcarriers\x18\x06 \x03(\v2\x1d.leyline.v1.AutomationCarrierR\bcarriers\x12*\n" +
+	"\x11listen_channel_id\x18\a \x01(\tR\x0flistenChannelId\x12\x1b\n" +
+	"\tlisten_hz\x18\b \x01(\x04R\blistenHz\x12$\n" +
+	"\x0erecord_job_ids\x18\t \x03(\tR\frecordJobIds\"8\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\v\n" +
+	"\aHOLDING\x10\x01\x12\v\n" +
+	"\aWAITING\x10\x02\"\xf7\x01\n" +
 	"\x17CreateAutomationRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x121\n" +
@@ -1126,7 +2255,16 @@ const file_leyline_v1_automation_proto_rawDesc = "" +
 	"\x1cAUTOMATION_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11AUTOMATION_ACTIVE\x10\x01\x12\x18\n" +
 	"\x14AUTOMATION_COMPLETED\x10\x02\x12\x18\n" +
-	"\x14AUTOMATION_CANCELLED\x10\x032\xc5\x02\n" +
+	"\x14AUTOMATION_CANCELLED\x10\x03*n\n" +
+	"\vCarrierEdge\x12\x1c\n" +
+	"\x18CARRIER_EDGE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fCARRIER_EDGE_UP\x10\x01\x12\x15\n" +
+	"\x11CARRIER_EDGE_DOWN\x10\x02\x12\x15\n" +
+	"\x11CARRIER_EDGE_BOTH\x10\x03*[\n" +
+	"\fListenPolicy\x12\x1d\n" +
+	"\x19LISTEN_POLICY_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12LISTEN_FIRST_HOLDS\x10\x01\x12\x14\n" +
+	"\x10LISTEN_STRONGEST\x10\x022\xc5\x02\n" +
 	"\vAutomations\x12O\n" +
 	"\x10CreateAutomation\x12#.leyline.v1.CreateAutomationRequest\x1a\x16.leyline.v1.Automation\x12Z\n" +
 	"\x0fListAutomations\x12\".leyline.v1.ListAutomationsRequest\x1a#.leyline.v1.ListAutomationsResponse\x12B\n" +
@@ -1145,57 +2283,94 @@ func file_leyline_v1_automation_proto_rawDescGZIP() []byte {
 	return file_leyline_v1_automation_proto_rawDescData
 }
 
-var file_leyline_v1_automation_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_leyline_v1_automation_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_leyline_v1_automation_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_leyline_v1_automation_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_leyline_v1_automation_proto_goTypes = []any{
 	(AutomationState)(0),            // 0: leyline.v1.AutomationState
-	(AutomationEnd_Reason)(0),       // 1: leyline.v1.AutomationEnd.Reason
-	(*Automation)(nil),              // 2: leyline.v1.Automation
-	(*AutomationTrigger)(nil),       // 3: leyline.v1.AutomationTrigger
-	(*Schedule)(nil),                // 4: leyline.v1.Schedule
-	(*AutomationAction)(nil),        // 5: leyline.v1.AutomationAction
-	(*WakeAction)(nil),              // 6: leyline.v1.WakeAction
-	(*FiringResult)(nil),            // 7: leyline.v1.FiringResult
-	(*AutomationEnd)(nil),           // 8: leyline.v1.AutomationEnd
-	(*PendingWake)(nil),             // 9: leyline.v1.PendingWake
-	(*AutomationEvent)(nil),         // 10: leyline.v1.AutomationEvent
-	(*CreateAutomationRequest)(nil), // 11: leyline.v1.CreateAutomationRequest
-	(*AutomationRef)(nil),           // 12: leyline.v1.AutomationRef
-	(*ListAutomationsRequest)(nil),  // 13: leyline.v1.ListAutomationsRequest
-	(*ListAutomationsResponse)(nil), // 14: leyline.v1.ListAutomationsResponse
-	(*ClientInfo)(nil),              // 15: leyline.v1.ClientInfo
-	(*ErrorDetail)(nil),             // 16: leyline.v1.ErrorDetail
+	(CarrierEdge)(0),                // 1: leyline.v1.CarrierEdge
+	(ListenPolicy)(0),               // 2: leyline.v1.ListenPolicy
+	(AutomationEnd_Reason)(0),       // 3: leyline.v1.AutomationEnd.Reason
+	(AutomationRadio_State)(0),      // 4: leyline.v1.AutomationRadio.State
+	(*Automation)(nil),              // 5: leyline.v1.Automation
+	(*AutomationTrigger)(nil),       // 6: leyline.v1.AutomationTrigger
+	(*CarrierTrigger)(nil),          // 7: leyline.v1.CarrierTrigger
+	(*PlanChannel)(nil),             // 8: leyline.v1.PlanChannel
+	(*RecordTrigger)(nil),           // 9: leyline.v1.RecordTrigger
+	(*JobTrigger)(nil),              // 10: leyline.v1.JobTrigger
+	(*Schedule)(nil),                // 11: leyline.v1.Schedule
+	(*AutomationAction)(nil),        // 12: leyline.v1.AutomationAction
+	(*ListenAction)(nil),            // 13: leyline.v1.ListenAction
+	(*RecordAction)(nil),            // 14: leyline.v1.RecordAction
+	(*NoteAction)(nil),              // 15: leyline.v1.NoteAction
+	(*NotifyAction)(nil),            // 16: leyline.v1.NotifyAction
+	(*WakeAction)(nil),              // 17: leyline.v1.WakeAction
+	(*FiringResult)(nil),            // 18: leyline.v1.FiringResult
+	(*AutomationEnd)(nil),           // 19: leyline.v1.AutomationEnd
+	(*PendingWake)(nil),             // 20: leyline.v1.PendingWake
+	(*AutomationEvent)(nil),         // 21: leyline.v1.AutomationEvent
+	(*AutomationCarrier)(nil),       // 22: leyline.v1.AutomationCarrier
+	(*AutomationRadio)(nil),         // 23: leyline.v1.AutomationRadio
+	(*CreateAutomationRequest)(nil), // 24: leyline.v1.CreateAutomationRequest
+	(*AutomationRef)(nil),           // 25: leyline.v1.AutomationRef
+	(*ListAutomationsRequest)(nil),  // 26: leyline.v1.ListAutomationsRequest
+	(*ListAutomationsResponse)(nil), // 27: leyline.v1.ListAutomationsResponse
+	(*ClientInfo)(nil),              // 28: leyline.v1.ClientInfo
+	(*FrequencyRange)(nil),          // 29: leyline.v1.FrequencyRange
+	(DemodMode)(0),                  // 30: leyline.v1.DemodMode
+	(*Predicate)(nil),               // 31: leyline.v1.Predicate
+	(JobState)(0),                   // 32: leyline.v1.JobState
+	(*ErrorDetail)(nil),             // 33: leyline.v1.ErrorDetail
 }
 var file_leyline_v1_automation_proto_depIdxs = []int32{
-	15, // 0: leyline.v1.Automation.created_by:type_name -> leyline.v1.ClientInfo
-	3,  // 1: leyline.v1.Automation.when:type_name -> leyline.v1.AutomationTrigger
-	5,  // 2: leyline.v1.Automation.then:type_name -> leyline.v1.AutomationAction
+	28, // 0: leyline.v1.Automation.created_by:type_name -> leyline.v1.ClientInfo
+	6,  // 1: leyline.v1.Automation.when:type_name -> leyline.v1.AutomationTrigger
+	12, // 2: leyline.v1.Automation.then:type_name -> leyline.v1.AutomationAction
 	0,  // 3: leyline.v1.Automation.state:type_name -> leyline.v1.AutomationState
-	7,  // 4: leyline.v1.Automation.last_result:type_name -> leyline.v1.FiringResult
-	8,  // 5: leyline.v1.Automation.ended:type_name -> leyline.v1.AutomationEnd
-	9,  // 6: leyline.v1.Automation.pending_wake:type_name -> leyline.v1.PendingWake
-	4,  // 7: leyline.v1.AutomationTrigger.schedule:type_name -> leyline.v1.Schedule
-	6,  // 8: leyline.v1.AutomationAction.wake:type_name -> leyline.v1.WakeAction
-	16, // 9: leyline.v1.FiringResult.error:type_name -> leyline.v1.ErrorDetail
-	1,  // 10: leyline.v1.AutomationEnd.reason:type_name -> leyline.v1.AutomationEnd.Reason
-	15, // 11: leyline.v1.AutomationEnd.by:type_name -> leyline.v1.ClientInfo
-	10, // 12: leyline.v1.PendingWake.events:type_name -> leyline.v1.AutomationEvent
-	3,  // 13: leyline.v1.CreateAutomationRequest.when:type_name -> leyline.v1.AutomationTrigger
-	5,  // 14: leyline.v1.CreateAutomationRequest.then:type_name -> leyline.v1.AutomationAction
-	2,  // 15: leyline.v1.ListAutomationsResponse.automations:type_name -> leyline.v1.Automation
-	11, // 16: leyline.v1.Automations.CreateAutomation:input_type -> leyline.v1.CreateAutomationRequest
-	13, // 17: leyline.v1.Automations.ListAutomations:input_type -> leyline.v1.ListAutomationsRequest
-	12, // 18: leyline.v1.Automations.GetAutomation:input_type -> leyline.v1.AutomationRef
-	12, // 19: leyline.v1.Automations.CancelAutomation:input_type -> leyline.v1.AutomationRef
-	2,  // 20: leyline.v1.Automations.CreateAutomation:output_type -> leyline.v1.Automation
-	14, // 21: leyline.v1.Automations.ListAutomations:output_type -> leyline.v1.ListAutomationsResponse
-	2,  // 22: leyline.v1.Automations.GetAutomation:output_type -> leyline.v1.Automation
-	2,  // 23: leyline.v1.Automations.CancelAutomation:output_type -> leyline.v1.Automation
-	20, // [20:24] is the sub-list for method output_type
-	16, // [16:20] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	18, // 4: leyline.v1.Automation.last_result:type_name -> leyline.v1.FiringResult
+	19, // 5: leyline.v1.Automation.ended:type_name -> leyline.v1.AutomationEnd
+	20, // 6: leyline.v1.Automation.pending_wake:type_name -> leyline.v1.PendingWake
+	23, // 7: leyline.v1.Automation.radio:type_name -> leyline.v1.AutomationRadio
+	11, // 8: leyline.v1.AutomationTrigger.schedule:type_name -> leyline.v1.Schedule
+	7,  // 9: leyline.v1.AutomationTrigger.carrier:type_name -> leyline.v1.CarrierTrigger
+	9,  // 10: leyline.v1.AutomationTrigger.record:type_name -> leyline.v1.RecordTrigger
+	10, // 11: leyline.v1.AutomationTrigger.job:type_name -> leyline.v1.JobTrigger
+	29, // 12: leyline.v1.CarrierTrigger.range:type_name -> leyline.v1.FrequencyRange
+	29, // 13: leyline.v1.CarrierTrigger.exclude:type_name -> leyline.v1.FrequencyRange
+	1,  // 14: leyline.v1.CarrierTrigger.edge:type_name -> leyline.v1.CarrierEdge
+	30, // 15: leyline.v1.CarrierTrigger.mode:type_name -> leyline.v1.DemodMode
+	8,  // 16: leyline.v1.CarrierTrigger.channels:type_name -> leyline.v1.PlanChannel
+	31, // 17: leyline.v1.RecordTrigger.predicate:type_name -> leyline.v1.Predicate
+	32, // 18: leyline.v1.JobTrigger.states:type_name -> leyline.v1.JobState
+	17, // 19: leyline.v1.AutomationAction.wake:type_name -> leyline.v1.WakeAction
+	13, // 20: leyline.v1.AutomationAction.listen:type_name -> leyline.v1.ListenAction
+	14, // 21: leyline.v1.AutomationAction.record:type_name -> leyline.v1.RecordAction
+	15, // 22: leyline.v1.AutomationAction.note:type_name -> leyline.v1.NoteAction
+	16, // 23: leyline.v1.AutomationAction.notify:type_name -> leyline.v1.NotifyAction
+	2,  // 24: leyline.v1.ListenAction.policy:type_name -> leyline.v1.ListenPolicy
+	33, // 25: leyline.v1.FiringResult.error:type_name -> leyline.v1.ErrorDetail
+	3,  // 26: leyline.v1.AutomationEnd.reason:type_name -> leyline.v1.AutomationEnd.Reason
+	28, // 27: leyline.v1.AutomationEnd.by:type_name -> leyline.v1.ClientInfo
+	21, // 28: leyline.v1.PendingWake.events:type_name -> leyline.v1.AutomationEvent
+	22, // 29: leyline.v1.AutomationEvent.carrier:type_name -> leyline.v1.AutomationCarrier
+	1,  // 30: leyline.v1.AutomationEvent.edge:type_name -> leyline.v1.CarrierEdge
+	4,  // 31: leyline.v1.AutomationRadio.state:type_name -> leyline.v1.AutomationRadio.State
+	22, // 32: leyline.v1.AutomationRadio.carriers:type_name -> leyline.v1.AutomationCarrier
+	6,  // 33: leyline.v1.CreateAutomationRequest.when:type_name -> leyline.v1.AutomationTrigger
+	12, // 34: leyline.v1.CreateAutomationRequest.then:type_name -> leyline.v1.AutomationAction
+	5,  // 35: leyline.v1.ListAutomationsResponse.automations:type_name -> leyline.v1.Automation
+	24, // 36: leyline.v1.Automations.CreateAutomation:input_type -> leyline.v1.CreateAutomationRequest
+	26, // 37: leyline.v1.Automations.ListAutomations:input_type -> leyline.v1.ListAutomationsRequest
+	25, // 38: leyline.v1.Automations.GetAutomation:input_type -> leyline.v1.AutomationRef
+	25, // 39: leyline.v1.Automations.CancelAutomation:input_type -> leyline.v1.AutomationRef
+	5,  // 40: leyline.v1.Automations.CreateAutomation:output_type -> leyline.v1.Automation
+	27, // 41: leyline.v1.Automations.ListAutomations:output_type -> leyline.v1.ListAutomationsResponse
+	5,  // 42: leyline.v1.Automations.GetAutomation:output_type -> leyline.v1.Automation
+	5,  // 43: leyline.v1.Automations.CancelAutomation:output_type -> leyline.v1.Automation
+	40, // [40:44] is the sub-list for method output_type
+	36, // [36:40] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_leyline_v1_automation_proto_init() }
@@ -1204,24 +2379,37 @@ func file_leyline_v1_automation_proto_init() {
 		return
 	}
 	file_leyline_v1_common_proto_init()
+	file_leyline_v1_decode_proto_init()
+	file_leyline_v1_jobs_proto_init()
 	file_leyline_v1_automation_proto_msgTypes[1].OneofWrappers = []any{
 		(*AutomationTrigger_Schedule)(nil),
+		(*AutomationTrigger_Carrier)(nil),
+		(*AutomationTrigger_Record)(nil),
+		(*AutomationTrigger_Job)(nil),
 	}
-	file_leyline_v1_automation_proto_msgTypes[2].OneofWrappers = []any{
+	file_leyline_v1_automation_proto_msgTypes[6].OneofWrappers = []any{
 		(*Schedule_OnceAtNs)(nil),
 		(*Schedule_EveryMs)(nil),
 		(*Schedule_DailyAtMinute)(nil),
 	}
-	file_leyline_v1_automation_proto_msgTypes[3].OneofWrappers = []any{
+	file_leyline_v1_automation_proto_msgTypes[7].OneofWrappers = []any{
 		(*AutomationAction_Wake)(nil),
+		(*AutomationAction_Listen)(nil),
+		(*AutomationAction_Record)(nil),
+		(*AutomationAction_Note)(nil),
+		(*AutomationAction_Notify)(nil),
+	}
+	file_leyline_v1_automation_proto_msgTypes[11].OneofWrappers = []any{
+		(*NotifyAction_MacosNotification)(nil),
+		(*NotifyAction_Webhook)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_leyline_v1_automation_proto_rawDesc), len(file_leyline_v1_automation_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   13,
+			NumEnums:      5,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

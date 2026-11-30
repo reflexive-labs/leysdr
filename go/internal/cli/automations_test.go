@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,5 +121,83 @@ func TestAutomationWords(t *testing.T) {
 		if got := automationStateCell(plain, tc.a); got != tc.want {
 			t.Errorf("automationStateCell = %q, want %q", got, tc.want)
 		}
+	}
+}
+
+// A radio `when` and its actions read in the table as a person says them, and the hidden create
+// fills a carrier's mode, band and channels from the band plan.
+func TestAutomationsListRadioKinds(t *testing.T) {
+	t.Parallel()
+	sock, _ := harness(t, fakedaemon.Options{})
+	req := `{"name":"follow gmrs","when":{"carrier":{"range":{"minHz":"462537500","maxHz":"462737500"},"minSnrDb":10}},` +
+		`"then":[{"listen":{}},{"record":{}},{"note":{"name":"gmrs-log.md","template":"{time} {channel}"}}]}`
+	out, _, err := runWithStdin(t, sock, req, "--json", "automations", "create", "-")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var made leylinev1.Automation
+	if err := protojson.Unmarshal([]byte(out), &made); err != nil {
+		t.Fatal(err)
+	}
+	c := made.GetWhen().GetCarrier()
+	if c.GetMode() != leylinev1.DemodMode_NFM || c.GetBand() != "GMRS 462 MHz" {
+		t.Errorf("the band plan fills the mode and band: %v %q", c.GetMode(), c.GetBand())
+	}
+	var names []string
+	for _, ch := range c.GetChannels() {
+		names = append(names, ch.GetName())
+	}
+	if !slices.Contains(names, "ch18") || !slices.Contains(names, "ch1") {
+		t.Errorf("the band plan fills the channels in range: %v", names)
+	}
+	if made.GetConversationId() != "" {
+		t.Errorf("an automation that does not wake has no conversation: %q", made.GetConversationId())
+	}
+
+	table := mustRun(t, sock, "automations", "--wide")
+	for _, want := range []string{"follow gmrs", "carrier up in 462.5375–462.7375 MHz ≥10 dB", "listen, record, note gmrs-log.md"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("the table lacks %q:\n%s", want, table)
+		}
+	}
+}
+
+func TestAutomationRadioWords(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		when *leylinev1.AutomationTrigger
+		want string
+	}{
+		{&leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Carrier{Carrier: &leylinev1.CarrierTrigger{
+			Range: &leylinev1.FrequencyRange{MinHz: 462_500_000, MaxHz: 467_800_000},
+			Edge:  leylinev1.CarrierEdge_CARRIER_EDGE_BOTH, Exclude: []*leylinev1.FrequencyRange{{MinHz: 1, MaxHz: 2}},
+		}}}, "carrier up or down in 462.5–467.8 MHz ≥8 dB, 1 left out"},
+		{&leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Record{Record: &leylinev1.RecordTrigger{
+			Protocol: "aprs", Predicate: &leylinev1.Predicate{All: []*leylinev1.Clause{{}}},
+		}}}, "record from aprs matching"},
+		{&leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Record{Record: &leylinev1.RecordTrigger{}}}, "record from any decoder"},
+		{&leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Job{Job: &leylinev1.JobTrigger{Kind: "monitor"}}}, "monitor job ended"},
+		{&leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Job{Job: &leylinev1.JobTrigger{
+			JobId: "job_01", States: []leylinev1.JobState{leylinev1.JobState_FAILED, leylinev1.JobState_CANCELLED},
+		}}}, "job_01 failed or cancelled"},
+	} {
+		if got := automationWhen(tc.when); got != tc.want {
+			t.Errorf("automationWhen = %q, want %q", got, tc.want)
+		}
+	}
+	a := &leylinev1.Automation{ConversationId: "conv_1", Then: []*leylinev1.AutomationAction{
+		{Kind: &leylinev1.AutomationAction_Listen{Listen: &leylinev1.ListenAction{Policy: leylinev1.ListenPolicy_LISTEN_STRONGEST}}},
+		{Kind: &leylinev1.AutomationAction_Notify{Notify: &leylinev1.NotifyAction{Target: &leylinev1.NotifyAction_Webhook{Webhook: "https://example.test/hook"}}}},
+		{Kind: &leylinev1.AutomationAction_Wake{Wake: &leylinev1.WakeAction{}}},
+	}}
+	if got := automationThen(a); got != "listen (strongest), notify webhook, wake conv_1" {
+		t.Errorf("automationThen = %q", got)
+	}
+	waiting := &leylinev1.Automation{
+		State: leylinev1.AutomationState_AUTOMATION_ACTIVE,
+		Radio: &leylinev1.AutomationRadio{State: leylinev1.AutomationRadio_WAITING},
+	}
+	if got := automationStateCell(ui.Style{}, waiting); got != "waiting for radio" {
+		t.Errorf("a carrier automation waiting for the radio says so: %q", got)
 	}
 }

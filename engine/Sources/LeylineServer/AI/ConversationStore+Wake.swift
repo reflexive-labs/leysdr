@@ -36,6 +36,8 @@ extension ConversationStore {
         let id = request.conversationID
         guard let conversation = try? get(id) else { return .gone("its conversation \(id) is not kept any more") }
         if let outcome = Self.wakeOutcome(blockedBy: conversation.state) { return outcome }
+        // A message accepted a moment ago reads IDLE until its worker has started.
+        if accepting.contains(id) { return .busy("the conversation is on a turn") }
         do {
             _ = try await send(id, text: request.text, by: .daemon,
                                wake: WakeMark(origin: request.origin, automationID: request.automationID))
@@ -43,6 +45,7 @@ extension ConversationStore {
         } catch let error as EngineError {
             // Starting a worker suspends, and the conversation may have moved on meanwhile.
             if let now = try? get(id), let outcome = Self.wakeOutcome(blockedBy: now.state) { return outcome }
+            if accepting.contains(id) { return .busy("the conversation is on a turn") }
             return .failed(error)
         } catch {
             return .failed(.internalError("\(error)", target: id))
@@ -50,7 +53,7 @@ extension ConversationStore {
     }
 
     /// Why a conversation in `state` cannot take a wake now; nil when it is IDLE.
-    private static func wakeOutcome(blockedBy state: Leyline_V1_ConversationState) -> AutomationStore.WakeOutcome? {
+    static func wakeOutcome(blockedBy state: Leyline_V1_ConversationState) -> AutomationStore.WakeOutcome? {
         switch state {
         case .conversationIdle: nil
         case .conversationWaiting: .busy("the conversation is waiting for an answer to a question")

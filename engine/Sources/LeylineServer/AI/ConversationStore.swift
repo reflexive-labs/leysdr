@@ -89,6 +89,10 @@ actor ConversationStore {
     private let forget: Forgetter
     private let timing: Timing
     private var entries: [String: Entry] = [:]
+    /// Conversations a `send` has accepted and not yet committed as THINKING: it suspends while a
+    /// worker starts, and the conversation still reads IDLE meanwhile, so a second send (a wake
+    /// most of all) would otherwise pass the same check and go in first.
+    private(set) var accepting: Set<String> = []
     private var sweeper: Task<Void, Never>?
     private var closed = false
     private let log = Logger(label: "leyline.assistant")
@@ -242,6 +246,10 @@ actor ConversationStore {
         try Self.requireIdle(current.conversation)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw EngineError.invalidArgument("the message is empty", target: id) }
+        guard accepting.insert(id).inserted else {
+            throw EngineError.failedPrecondition("it is starting a turn; a message can be sent when it is idle", target: id)
+        }
+        defer { accepting.remove(id) }
         if current.worker == nil {
             try await resumeWorker(id)
             // The key lookup suspended, and another client may have moved the conversation on.

@@ -59,7 +59,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
                 decoderSearchPath: [String]? = nil, storePath: String? = nil,
                 recordingsPath: String? = nil, recordingsCapBytes: UInt64 = 20 << 30,
                 leyPath: String? = nil, conversationTiming: ConversationStore.Timing? = nil,
-                automationTiming: AutomationStore.Timing? = nil,
+                automationTiming: AutomationStore.Timing? = nil, automationRadioTiming: AutomationRuntime.Timing? = nil,
                 fileScanDwellMs: UInt32 = 0, decodeStallAfter: Duration? = nil,
                 captureStallAfter: Duration? = nil, captureReopenAfter: Duration? = nil,
                 heldTestRadios: [HeldTestDevice.Spec] = [],
@@ -99,6 +99,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
     config.programLocator = ProgramLocator(directories: [], searchPath: [])
     if let conversationTiming { config.conversationTiming = conversationTiming }
     if let automationTiming { config.automationTiming = automationTiming }
+    if let automationRadioTiming { config.automationRadioTiming = automationRadioTiming }
     config.fileScanDwellMs = fileScanDwellMs
     config.heldTestRadios = heldTestRadios
     if let decodeStallAfter { config.decodeStallAfter = decodeStallAfter }

@@ -1,0 +1,18 @@
+{
+  "min_snr_db": 8,
+  "skirt_db": 25,
+  "carriers": [
+    {
+      "center_hz": 146400000,
+      "first_ms": 465,
+      "last_ms": 4175,
+      "peak_snr_db": 52.7705
+    },
+    {
+      "center_hz": 146794684,
+      "first_ms": 465,
+      "last_ms": 4175,
+      "peak_snr_db": 35.4938
+    }
+  ]
+}

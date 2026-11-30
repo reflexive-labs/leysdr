@@ -6,7 +6,9 @@
 // across a restart; it is the daemon's, not its creator's, and lives until it reaches a limit or a
 // client cancels it. One thing a `then` can do is wake the assistant: start a turn in a
 // conversation with the note the assistant wrote for itself and what happened
-// (docs/plans/automation.md, AU-2).
+// (docs/plans/automation.md, AU-2). A `when` on the radio (a carrier, a decoded record, a job)
+// fires as it happens rather than on a tick; a carrier `when` holds a monitor on its range for as
+// long as it is active, and yields the radio to a person who tunes it elsewhere (AU-3).
 //
 // Limits are counts and times, never money (docs/design/ai.md, "Deliberately not": prices, cost
 // estimates and budgets): every automation expires and has a most number of firings, and one that
@@ -47,8 +49,9 @@ const (
 // carries.
 type AutomationsClient interface {
 	// INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-	// minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-	// conversation or one that already holds 8 active automations.
+	// minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+	// conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+	// active automations.
 	CreateAutomation(ctx context.Context, in *CreateAutomationRequest, opts ...grpc.CallOption) (*Automation, error)
 	// Every automation the daemon keeps, active ones and those that ended in the last 7 days,
 	// newest first.
@@ -114,8 +117,9 @@ func (c *automationsClient) CancelAutomation(ctx context.Context, in *Automation
 // carries.
 type AutomationsServer interface {
 	// INVALID_ARGUMENT for a `when` or `then` the daemon cannot carry out, a schedule under its
-	// minimum, a limit over its maximum or an unknown conversation; FAILED_PRECONDITION for an ended
-	// conversation or one that already holds 8 active automations.
+	// minimum, a carrier range wider than one capture, a limit over its maximum or an unknown
+	// conversation; FAILED_PRECONDITION for an ended conversation or one that already holds 8
+	// active automations.
 	CreateAutomation(context.Context, *CreateAutomationRequest) (*Automation, error)
 	// Every automation the daemon keeps, active ones and those that ended in the last 7 days,
 	// newest first.
