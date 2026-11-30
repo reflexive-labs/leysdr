@@ -1059,16 +1059,25 @@ next daemon's load. An unknown `conversation_id` (never known, deleted, or past 
 
 An automation (`automation.proto`) is a rule the daemon keeps and carries out itself, with nobody
 connected: a `when`, a `then` and two limits. `AutomationStore` holds them and `Automations`
-(`AutomationsService`) maps the four RPCs onto it. Today the only `when` is a `Schedule` and the
-only `then` is a wake; AU-3 adds the radio's events and the other actions as further members of
-`AutomationTrigger` and `AutomationAction` (`docs/plans/automation.md`).
+(`AutomationsService`) maps the four RPCs onto it. A `when` is a `Schedule`, or something on the
+radio (a carrier, a decoded record, a job); a `then` is a wake, listen, record, note and notify
+(`docs/plans/automation.md`, AU-2 and AU-3). The store keeps the clock and the wakes;
+`AutomationRuntime` ("The radio side" below) watches the radio and carries out the actions that
+need it.
 
 `CreateAutomation` checks everything before it keeps anything, `INVALID_ARGUMENT` unless said: a
 name of 1 to 100 characters; a schedule that is `once_at_ns` in the future and before the expiry,
 `every_ms` of at least 60000 and shorter than the automation lasts, or `daily_at_minute` under
-1440; at least one action and at most one wake, whose note is at most 4000 characters; a
-`conversation_id` the daemon keeps, `FAILED_PRECONDITION` when it has ended or failed or already
-holds 8 active automations; `lasts_ms` at most 7 days. `lasts_ms` 0 is 24 hours and `max_firings`
+1440; a carrier range with max above min, no wider than the fastest rate of the radios here can
+watch in one capture (0.35 of it, with the monitor's words; with no radio here nothing is
+refused and the automation waits), a `min_snr_db` of 0 or more and no `RAW_IQ` mode; a record
+`when` naming a job or a protocol, not both; a job `when` naming a job or a kind (`scan`,
+`decode`, `record`, `monitor`), not both; at least one action and each kind at most once, a wake
+whose note is at most 4000 characters, listen and record only on a carrier `when` whose edge is
+not `DOWN`, a note whose name passes `NoteStore.validName` and whose template is at most 1000
+characters, a notify that is `macos_notification` or an http(s) webhook; a `conversation_id` the
+daemon keeps, required with a wake and optional otherwise, `FAILED_PRECONDITION` when it has ended
+or failed or already holds 8 active automations; `lasts_ms` at most 7 days. `lasts_ms` 0 is 24 hours and `max_firings`
 0 is 100. An automation is `auto_<ulid>`, `ACTIVE`, with `next_fire_at_ns` set: `once_at_ns`, the
 creation plus `every_ms`, or the next such local minute (`Calendar.nextDate`, so a daylight-saving
 change keeps the wall-clock time). `CancelAutomation` ends one `CANCELLED` (`ended.by` is the
@@ -1083,12 +1092,23 @@ calls `tick()`), does four things in order. An `ACTIVE` automation at or past `e
 `ONCE`, and one at `max_firings` ends `COMPLETED`, `MAX_FIRINGS`. A firing more than a minute after
 it was due says it was late (the daemon was not running), and an `every_ms` schedule then steps to
 its first multiple still ahead, so a daemon that was down fires once rather than once for each it
-missed. Ended automations older than 7 days are dropped. Then each conversation with a wake that
-waits is offered the oldest one. Times are `WallClock.nowNs`, so `--wall-clock` shifts them as it
-shifts everything else the daemon dates.
+missed. Then each conversation with a wake that waits is offered the oldest one, before the
+firings are written and published, so a wake left waiting says why as soon as it can be read.
+Ended automations older than 7 days are dropped. Times are `WallClock.nowNs`, so `--wall-clock`
+shifts them as it shifts everything else the daemon dates. A radio `when` has no
+`next_fire_at_ns`; it fires as it happens (`radioFired`), and the tick only expires it.
+
+A firing, the clock's or the radio's, goes the same way (`carryOut`): counted (a `BOTH` trigger's
+down edge is not), the actions other than the wake carried out by the runtime in order, what each
+did appended to the event's text ("carrier up at 146.400 MHz (ch18, GMRS), peak 32 dB SNR:
+listening on 146.400 MHz on a channel of its own, recording job_…, noted in gmrs-log.md"), the
+event folded into the wake, the same words in `last_result.summary` with the first action's error
+in `last_result.error`, and the automation ended if that was its last firing. A note or a notify
+on a schedule works too; listen and record need a carrier.
 
 A wake is `ConversationStore.wake` (`ConversationStore+Wake.swift`): `send` as the daemon, with
-the user turn's `origin` (`SCHEDULE_WAKE`; AU-3's radio events will be `RADIO_WAKE`) and
+the user turn's `origin` (`SCHEDULE_WAKE` for a schedule, `RADIO_WAKE` for a carrier, a record or
+a job, which the worker treats as received text) and
 `automation_id` set, and `UserMessage` carrying both and `no_view_tools`, since the app may be
 closed and a view call nobody answers would wait for ever. Only an `IDLE` conversation takes one:
 `THINKING` and `WAITING` (a question in a woken turn included) leave it in `pending_wake`, `ENDED`
@@ -1117,6 +1137,94 @@ Firing 2 of at most 100; it expires 2026-11-30 13:00:00 -08:00 and fires next 20
 
 with a line `- N earlier events not listed` first when some were folded away, and `<wake` or
 `</wake` inside the name, the note or an event written with a space so they cannot close the block.
+An automation with actions besides the wake says "It also does, each time: listen, record, note
+gmrs-log.md; what each did is after its event." in place of "It also did: nothing else".
+
+#### The radio side
+
+`AutomationRuntime` arms every active automation whose `when` is on the radio: at create, and at
+start for those `load()` read back, so a carrier automation holds its range again after a
+restart. The store disarms one when it ends (the commit of any automation not `ACTIVE`), which
+cancels its monitor and its recordings and destroys the channel it kept of its own. At shutdown
+the watching stops and the jobs are left to `JobStore.cancelAll`, so a recording ends as a
+restart. Everything the runtime starts acts as the automation (`identity`: kind `job`, id the
+automation's, label its name), so none of it is a person at the controls (`isInteractive`), no
+client's departure ends it, and `describe` names it "the automation \"…\"".
+
+- **A carrier `when`** holds a monitor on its range: a `MONITOR` job owned by the automation
+  (`JobStore.startHeldMonitor`, `JobStore+HeldMonitor.swift`), whose detections go on the
+  telemetry plane as any monitor's do and to the runtime's `CarrierFold`. The fold expires on a
+  250 ms tick; each up edge, and each down edge the trigger's `edge` asks for, is a firing.
+- **A record `when`** subscribes to `RecordHub` (all, one job or one protocol, live only) and
+  fires on each record `matches` its predicate.
+- **A job `when`** reads the event plane and fires once for each job and state it names (the
+  terminal states when it names none).
+
+`CarrierFold` (`CarrierFold.swift`) is `ley monitor`'s fold run as the detections arrive. A
+detection joins the nearest carrier within scan's merge tolerance (`max(5 kHz, the narrower width
+/ 2)`), which keeps the strongest reading's centre and width, its peak SNR and the largest look
+counts. A carrier goes up the first time its peak SNR has reached `min_snr_db` (8 dB by default),
+it has been seen for `min_hold_ms`, and it is not the skirt of a carrier 25 dB stronger within
+`max(that carrier's width, 30 kHz)`; one centred in an excluded range never goes up but still owns
+its skirt. It goes down `hang_ms` (2 s) after its last detection and is forgotten, so the next
+detection there is a new carrier with an up edge of its own: one firing per carrier per up edge.
+`ley monitor` tests the skirt once over the whole watch, so a weak carrier that came up before the
+strong one beside it was already up here and is hidden there; otherwise the two agree, which
+`CarrierFoldTests` and `TestMonitorFoldMatchesTheRecordedSequences` check against the same
+recorded detection sequences (`fixtures/detections/`, recorded from a daemon playing `scan_band`
+and `band_keyed`). `Automation.radio.carriers` are the carriers up now; `AutomationEvent.carrier`
+is the one that fired, with ON AIR as `on_air` and the plan channel the trigger named.
+
+A held monitor yields the radio. A `ley monitor` is exclusive for the seconds it runs, as a sweep
+is; an automation lasts hours, so `SessionCaptureAllocator.allocateWatch` holds the range by an
+`IQ` claim of `JOB` priority that covers it. It shares a capture whose analysable window already
+holds the range, either side of the DC hole, as it is; otherwise it takes the sweep's walk (an
+idle radio, opened at its fastest rate with the gain pinned, or a capture nobody is using, with a
+return point) and tunes it 10% of the span below the range, as `ley monitor` does. Other jobs
+cannot move it without `take_over`, a decoder or recording in span shares it, and a person's
+tune, which only a sweep refuses, displaces it. The monitor polls its capture twice a second;
+when it has moved, the job goes `DEGRADED`, "paused: a terminal tuned NESDR SMArt v5 to 150.000
+MHz; goes back to 146.000 MHz once nobody is using the radio", keeps its claim, and every 5 s
+asks `CapturePlanner.plan` for a job's retune back: while a person is at the controls (a channel
+the move would displace, a live audio sink, a write in the last minute) the plan declines and the
+detail adds why; once it allows, the monitor tunes back, says so in the log and goes on. A
+capture moved somewhere that still holds the range is followed rather than moved back. A capture
+destroyed under it, a radio that cannot be had ("waiting for a radio: …; tries again every 5 s")
+or a tune that fails is allocated again on the same schedule. `Automation.radio` carries all of
+it: `HOLDING` or `WAITING` with the detail and since when, the monitor job, the capture, the
+carriers up, the channel listen tuned and the recordings running, published with the automation
+on every change.
+
+The actions:
+
+- **listen** tunes a channel on the monitor's capture to the carrier, at the plan channel's
+  frequency when the trigger names one within 6 kHz, in the trigger's mode (NFM when unset). The
+  owner is whoever started the automation's conversation (`Conversation.started_by`), else the
+  client that made it; the owner's channel on that capture, the first by id, is moved by an
+  offset and mode write as the automation. When the owner has none there, the automation keeps a
+  persistent channel of its own with a system audio sink (silent under `--no-audio`), moved by
+  later firings and destroyed when the automation ends. `FIRST_HOLDS` (the default) leaves the
+  channel on the carrier it is on while that carrier is up, and when it goes down moves it to the
+  strongest one still up; `STRONGEST` moves it to a stronger carrier as it comes up.
+- **record** starts a squelch-gated record job (`RecordConfig`, auto squelch, the trigger's mode
+  and device) on the carrier's frequency, which shares the monitor's capture, and cancels it
+  `hang_ms` (500 ms) after the carrier's down edge; one that heard nothing is discarded as any
+  is. An automation runs at most 3 recordings at once (`maxRecordings`): a carrier beyond that is
+  not recorded and the firing says so.
+- **note** appends one line to the note (`NoteStore.append`) from its template (`{time} {event}`
+  when empty), each `{field}` filled from the event and anything else left as written: `time`
+  (local, HH:mm:ss), `date`, `automation` (the name), `event` (the event's words), and for a
+  carrier `frequency` ("146.400 MHz"), `mhz` ("146.4000"), `band`, `channel`, `snr` ("32 dB"),
+  `held` ("2.0 s"), `on_air` ("94%"), `edge` (up or down); `record` and `job` for a record, `job`
+  and `state` for a job; a field the event lacks is `-`. A newline in the result is a space.
+- **notify** goes through `Notifier`: the event as proto3 JSON to the webhook, or a macOS
+  notification titled "Leyline: <name>" with the event's words, detached so a slow webhook never
+  holds the firing. Never a shell hook.
+
+The mode, the band's name and the plan channels are on the trigger (`CarrierTrigger.mode`,
+`band`, `channels`) because the daemon keeps no band plan: `ley automations create` fills them
+from `ley`'s when the request leaves them out. The runtime's lines are
+`leyline.automations.radio`.
 
 Every change writes `<store>/automations.json` whole (a `ListAutomationsResponse` as proto3 JSON,
 through `writePrivateFile`) and goes out as `Event.automation`, version-guarded as

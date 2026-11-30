@@ -519,18 +519,25 @@ says which. `ley notes delete <name>` asks as `recordings delete` does and remov
 `append` the `Note` after the append and `delete` the `DeletedResource`.
 
 `ley automations` lists the automations (`automation.proto`), newest first: `NAME`, `WAITS FOR`
-(`every 1 h`, `daily at 08:30`, `once at 15:04`), `DOES` (`wake conv_…`), `STATE` (`active`, `wake
-waiting` while a wake waits for its conversation to be idle, `completed (expired)`, `completed
-(max firings)`, `completed (once)`, `cancelled`, `cancelled (conversation gone)`), `FIRED` (`3 of
+(`every 1 h`, `daily at 08:30`, `once at 15:04`; `carrier up in 462.55–462.725 MHz ≥10 dB`, with
+`up or down` or `down` for those edges and `, 2 left out` for excluded ranges; `record from aprs
+matching`; `monitor job ended`, `job_… failed or cancelled`), `DOES` (`wake conv_…`, `listen`,
+`listen (strongest)`, `record`, `note gmrs-log.md`, `notify`, `notify webhook`, in the order the
+daemon does them), `STATE` (`active`, `wake waiting` while a wake waits for its conversation to be
+idle, `waiting for radio` while a carrier automation cannot hold its range because somebody tuned
+the radio elsewhere or no radio is free, `completed (expired)`, `completed (max firings)`,
+`completed (once)`, `cancelled`, `cancelled (conversation gone)`), `FIRED` (`3 of
 100`), `LAST` and `NEXT` (the clock today, the date otherwise); `--wide` adds `ID`. An automation
 is the daemon's and outlives its creator and a restart; ended ones are listed for 7 days. `ley
 automations cancel <automation>` takes an id, an id prefix or a row number, as `jobs cancel` does,
 and prints `auto_… cancelled`; one already ended is left as it is. `--json`: `ley automations`
 prints a `ListAutomationsResponse` and `cancel` the `Automation`. The assistant makes automations;
 `ley automations create <file | ->`, hidden, sends a `CreateAutomationRequest` written as proto3
-JSON and prints the new id (`--json` the `Automation`), for tests and scripts. The daemon's
-refusals (a schedule under a minute, more than 7 days, a ninth automation on one conversation)
-are its own words (docs/dev/engine-internals.md, "Automations").
+JSON and prints the new id (`--json` the `Automation`), for tests and scripts; a carrier `when`
+that leaves out `mode`, `band` or `channels` gets them from `ley`'s band plan first, since the
+daemon keeps none. The daemon's refusals (a schedule under a minute, more than 7 days, a ninth
+automation on one conversation, a carrier range wider than one capture) are its own words
+(docs/dev/engine-internals.md, "Automations").
 
 **What `ley play` does with a recording depends on what is in it.** An **IQ** part is raw samples,
 so it is attached as a pretend radio and tuned, exactly as a fixture is. An **audio** part is a

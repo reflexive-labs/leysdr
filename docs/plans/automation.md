@@ -146,7 +146,7 @@ while the daemon was down fires once, late, and says so. The worker side of the 
 as a wake, offer no view tools that turn, treat a radio wake as received text) is the assistant
 worker's, with AU-5; the real worker already takes a wake as a message, which the e2e shows.
 
-### AU-3 `[ ]` Radio events and what the daemon does about them
+### AU-3 `[x]` Radio events and what the daemon does about them
 
 - **Carrier edges, in the daemon.** A `CarrierFold` in the engine turns the detection stream of
   one capture into carriers with an up and a down (down after a hang, default 2 s), the fold
@@ -168,6 +168,31 @@ worker's, with AU-5; the real worker already takes a wake as a message, which th
 Verify: engine tests of the fold against recorded detection sequences (the monitor fixtures),
 of each action against a file device, and of yield and resume; `ley monitor`'s tests unchanged
 in what they print.
+
+Done 2026-11-29 for the daemon and `ley`. `AutomationTrigger` gains `carrier` (2), `record` (3)
+and `job` (4); `AutomationAction` gains `listen` (2), `record` (3), `note` (4) and `notify` (5),
+a `NotifyAction` of its own with only `macos_notification` and `webhook`, so a shell hook cannot
+be written. `Automation.radio` (17) is what a carrier automation holds or waits for, and
+`AutomationEvent` carries the carrier and the edge. `CarrierFold` is the daemon's copy of
+`ley monitor`'s fold with an up and a down edge, checked against detection sequences recorded
+from the daemon (`fixtures/detections/`) by both the Swift and the Go tests; the one difference
+is that the CLI tests a skirt over the whole watch and the daemon when a carrier comes up. A
+carrier automation holds its range by a held monitor (`JobStore+HeldMonitor.swift`) on an IQ claim
+of JOB priority rather than a sweep's exclusive one, since a sweep's would refuse a person's tune
+for hours: a person's tune wins, the monitor goes DEGRADED naming who moved the radio, and it
+tunes back once the planner lets a job do so (nobody at the controls for a minute). Decided
+here: the mode, band name and plan channels ride on `CarrierTrigger`, because the daemon keeps
+no band plan, and `ley automations create` fills them; a conversation is needed only with a
+wake; listen's owner is the conversation's starter, else the automation's creator, and with no
+channel of the owner's on the capture the automation keeps its own (the second open question,
+as assumed); each action kind appears once in a `then`; an automation runs at most 3 recordings
+at once; `edge: BOTH` fires at the up edge and tells the note and the wake of the down edge
+without counting it; a note or a notify works on a schedule too. `band_keyed` is a new fixture,
+a carrier a monitor sees keyed on and off. Deferred: `ley monitor` moving onto the daemon's fold
+and a finished monitor job keeping its carrier log (the CLI's fold stays as it was, and its tests
+pass unchanged); the assistant's tools for these (AU-5) and the app's rows (AU-4). Not covered by
+a test: the 3-recording cap, which needs four carriers at once in one capture, and a webhook
+delivery.
 
 ### AU-4 `[ ]` The list in the app
 
