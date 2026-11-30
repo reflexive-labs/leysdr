@@ -26,6 +26,13 @@ What changed for someone using Leyline, newest first. Each released version has 
 - **A long transmission is one paragraph in the Decoders log.** A record that continues the one
   above it leaves its time blank (hold the pointer over it to see it) and sits closer, so the
   pieces read as one running text. Each piece is still its own row to select.
+- **The waterfall's history stays as it was drawn.** A retune that moves the radio's centre slides
+  the rows already drawn along with the frequency axis, where they used to stay put under the
+  wrong frequencies. A row keeps the colours it was drawn with: changing mode, width, squelch or
+  gain, or a strong transmission, no longer repaints what came before. The level is taken in the
+  first second after a retune or a gain change and held; View > Re-level Waterfall takes it
+  again. Rows now show the strongest level in their interval, so a short transmission reads as
+  solid. Noise under the squelch is drawn like other noise, where it used to fade to black.
 - **A radio another program holds says who, once.** The app's device menu and chip name the
   holder ("SDR++ is using the HackRF Pro. Quit it, then try again."), and a radio the engine itself
   kept a stale hold on offers Restart engine. A sweep refused for it says so under its band only,
