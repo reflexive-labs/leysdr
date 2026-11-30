@@ -25,11 +25,8 @@ struct WaterfallView: View {
             ZStack(alignment: .topLeading) {
                 WaterfallMetalView(
                     feed: session.spectrum,
-                    floorDB: session.rampFloorDB,
-                    fadeDB: session.rampFadeDB,
                     rangeDB: AppSession.rampRangeDB,
-                    viewLo: fraction(of: session.visibleRange?.lowerBound),
-                    viewHi: fraction(of: session.visibleRange?.upperBound),
+                    view: session.visibleRange,
                     onPointer: { p in
                         pointer = p?.point
                         session.pointerHz = p.flatMap { session.chartHz(at: $0) }
@@ -71,15 +68,6 @@ struct WaterfallView: View {
         return Columns(
             range: r, captureCenterHz: cap.centerHz, captureSpanHz: cap.sampleRate,
             bins: Int(SpectrumFeed.bins), width: width)
-    }
-
-    /// Where a frequency sits across the capture's span, 0 at its low edge and 1 at its high.
-    private func fraction(of hz: UInt64?) -> Float {
-        guard let hz, let cap = session.capture, cap.sampleRate > 0 else {
-            return hz == nil ? 0 : 1
-        }
-        let lo = Double(cap.centerHz) - Double(cap.sampleRate) / 2
-        return Float(((Double(hz) - lo) / Double(cap.sampleRate)).clamped(to: 0...1))
     }
 
     @ViewBuilder
@@ -165,11 +153,9 @@ struct KeptBars: View {
 
 struct WaterfallMetalView: NSViewRepresentable {
     let feed: SpectrumFeed
-    let floorDB: Float
-    let fadeDB: Float
     let rangeDB: Float
-    let viewLo: Float
-    let viewHi: Float
+    /// The frequencies across the view; nil shows each row's whole span.
+    let view: ClosedRange<UInt64>?
     let onPointer: (ChartPoint?) -> Void
     let onClick: (ChartPoint) -> Void
     let onDrag: (ChartPoint, ChartMouse.Phase) -> Void
@@ -199,10 +185,7 @@ struct WaterfallMetalView: NSViewRepresentable {
     private func apply(to view: InteractiveMetalView, context: Context) {
         let r = context.coordinator
         r.buffer = feed.waterfall
-        r.viewLo = viewLo
-        r.viewHi = viewHi
-        r.floorDB = floorDB
-        r.fadeDB = fadeDB
+        r.viewRange = self.view
         r.rangeDB = rangeDB
         view.mouse.onPointer = onPointer
         view.mouse.onClick = onClick
@@ -259,23 +242,20 @@ struct WaterfallUniforms {
     var rowsWritten: UInt32 = 0
     var capacity: UInt32 = 0
     var bins: UInt32 = 0
-    var viewLo: Float = 0
-    var viewHi: Float = 1
-    var floorU8: Float = 0
     var rangeU8: Float = 1
     var width: Float = 1
     var height: Float = 1
     var rowsPerPixel: Float = 1
-    var fadeU8: Float = 0
     /// `Theme.recording`, the colour of a clipped row's mark.
     var markR: Float = 0
     var markG: Float = 0
     var markB: Float = 0
 }
 
-/// Fills a byte texture from the feed's ring and draws it through the ramp. The client half of
-/// the antenna-to-pixel measurement: a signpost interval around each draw, matched by seq with
-/// the row's arrival.
+/// Fills a byte texture from the feed's ring and draws it through the ramp, each row by its own
+/// geometry and level epoch (`WaterfallBuffer.slotTerms`). The client half of the
+/// antenna-to-pixel measurement: a signpost interval around each draw, matched by seq with the
+/// row's arrival.
 @MainActor
 final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// The pipeline's colour format, which the view's drawable and a picture's target share.
@@ -292,11 +272,11 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private let mark = Theme.recordingRGB
 
     var buffer: WaterfallBuffer?
-    var viewLo: Float = 0
-    var viewHi: Float = 1
-    var floorDB: Float = .nan
-    var fadeDB: Float = 0
+    var viewRange: ClosedRange<UInt64>?
     var rangeDB: Float = AppSession.rampRangeDB
+    /// The slots' terms, filled each frame; 32 KB, so a buffer rather than `setFragmentBytes`,
+    /// which takes 4 KB.
+    private var terms: [SIMD4<Float>] = []
     /// Why there is no pipeline, as the compiler's or Metal's error text; nil when it came up.
     private(set) var problem: String?
     var problemReported = false
@@ -391,12 +371,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         u.bins = UInt32(buffer.bins)
         u.rowsWritten = UInt32(min(buffer.count, WaterfallBuffer.capacity))
         u.head = buffer.count > 0 ? UInt32((buffer.count - 1) % WaterfallBuffer.capacity) : 0
-        u.viewLo = viewLo
-        u.viewHi = viewHi
-        let floor = floorDB.isNaN ? -100 : floorDB
-        u.floorU8 = (floor + DBU8.offset) * DBU8.scale
         u.rangeU8 = max(rangeDB, 1) * DBU8.scale
-        u.fadeU8 = fadeDB * DBU8.scale
         u.width = Float(size.width)
         u.height = Float(size.height)
         u.rowsPerPixel = 1
@@ -414,7 +389,31 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         buffer.clipped.flags.withUnsafeBytes {
             enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2)
         }
+        guard let terms = slotTerms(buffer) else { return }
+        enc.setFragmentBuffer(terms, offset: 0, index: 3)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    /// The slots' terms against the view as it is now, in a buffer the shader reads; without a
+    /// view range, the newest row's span. A new buffer each frame, 32 KB, because a frame still on
+    /// the GPU reads the one before and writing over it would race the draw.
+    private func slotTerms(_ buffer: WaterfallBuffer) -> MTLBuffer? {
+        let newest = buffer.count > 0 ? (buffer.count - 1) % WaterfallBuffer.capacity : 0
+        let range =
+            viewRange
+            ?? buffer.rows.geometry[newest].flatMap { g in
+                g.spanHz > 0
+                    ? UInt64(max(0, g.loHz))...UInt64(max(0, g.loHz + Double(g.spanHz))) : nil
+            }
+        if let range {
+            buffer.slotTerms(view: range, headroomDB: SpectrumFeed.noiseHeadroomDB, into: &terms)
+        } else {
+            terms = [SIMD4<Float>](repeating: .zero, count: WaterfallBuffer.capacity)
+        }
+        return terms.withUnsafeBytes {
+            device?.makeBuffer(
+                bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+        }
     }
 
     #if LEYLINE_STAGING

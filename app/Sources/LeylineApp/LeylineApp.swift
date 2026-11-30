@@ -196,6 +196,9 @@ struct TuneCommands: Commands {
             Toggle(
                 "Max Hold", isOn: Binding(get: { session.maxHold }, set: { session.maxHold = $0 }))
             Button("Clear Max Hold") { session.clearMaxHold() }
+            // Each waterfall row keeps the floor it was coloured from; this measures a new one
+            // for the rows from now on (`AppSession.relevelWaterfall`).
+            Button("Re-level Waterfall") { session.relevelWaterfall() }
         }
     }
 

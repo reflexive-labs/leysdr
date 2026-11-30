@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The FFT stream as the window sees it: the latest row for the spectrum, the max-hold fold, the
-// noise floor the ramp is keyed from, and a ring of rows the waterfall's texture is filled from.
-// One subscription per capture at 2048 bins and 30 rows a second; the frequency axis is the
-// mirror's capture, never the descriptor's, because the descriptor is a snapshot at subscribe time
-// and rows keep flowing across a retune. Signposts from a row's arrival to its draw are the client
-// half of the antenna-to-pixel measurement.
+// The FFT streams as the window sees them. Two subscriptions per capture at 2048 bins and 30
+// rows a second: a snapshot one for the spectrum (the latest row, the max-hold fold and the noise
+// floor the spectrum's axis and the readings are keyed from, the same rows `ley spectrum` reads),
+// and a `ROW_MAX` one for the waterfall's ring, whose rows each hold the loudest of the looks
+// across their interval so a short burst is drawn whole rather than speckled
+// (docs/design/signal-views.md, "The snapshot problem"). Every waterfall row keeps where it was
+// captured and the level epoch it is coloured in (`WaterfallRows`), so history never moves or
+// recolours under the person reading it. Signposts from a row's arrival to its draw are the
+// client half of the antenna-to-pixel measurement.
 
 import Foundation
 import LeylineClient
@@ -15,9 +18,11 @@ import os
 let signposter = OSSignposter(subsystem: "com.leysdr.app", category: "waterfall")
 
 /// Rows as the waterfall's texture wants them: DB_U8 bytes, newest last, in a ring the renderer
-/// copies from by row count, and beside it each row's sample index and which rows were captured
-/// while the radio clipped, in `ClippedRows`; the indices also place the
-/// time gutter's kept bars. Main-actor only: the renderer draws on the main thread.
+/// copies from by row count; beside it each row's sample index and which rows were captured
+/// while the radio clipped, in `ClippedRows` (the indices also place the time gutter's kept bars),
+/// and each row's geometry and level epoch, in `WaterfallRows`. The levels stay raw dB, so a zoom
+/// re-projects them; the floor a row is coloured from is its epoch's. Main-actor only: the
+/// renderer draws on the main thread.
 @MainActor
 final class WaterfallBuffer {
     nonisolated static let capacity = 2048
@@ -29,6 +34,8 @@ final class WaterfallBuffer {
     private(set) var newestSeq: UInt64 = 0
     /// Each slot's sample index, capture and clipping flag; its slots are the ring's.
     private(set) var clipped = ClippedRows(capacity: WaterfallBuffer.capacity)
+    /// Each slot's geometry, whether it is drawn or left as a gap, and its level epoch.
+    private(set) var rows = WaterfallRows(capacity: WaterfallBuffer.capacity)
 
     func reset(bins: Int) {
         self.bins = bins
@@ -36,19 +43,52 @@ final class WaterfallBuffer {
         count = 0
         newestSeq = 0
         clipped.reset()
+        rows.reset()
     }
 
-    func append(_ row: [Float], seq: UInt64, time: Leyline_V1_SampleTime) {
-        if row.count != bins { reset(bins: row.count) }
-        clipped.append(sampleIndex: time.sampleIndex, captureID: time.captureID)
-        let slot = count % Self.capacity
+    func append(_ row: FFTRow, captureID: String) {
+        let levels = row.levelsDB
+        if levels.count != bins { reset(bins: levels.count) }
+        clipped.append(sampleIndex: row.time.sampleIndex, captureID: row.time.captureID)
+        let g = RowGeometry(
+            captureID: captureID, centerHz: row.centerHz, spanHz: row.spanHz,
+            generation: row.tuningGeneration)
+        let before = rows.levels.current
+        let slot = rows.append(
+            geometry: g, sampleIndex: row.time.sampleIndex,
+            medianDB: SpectrumFold.medianDB(levels))
+        logEpoch(before: before)
         let base = slot * bins
         for i in 0..<bins {
-            let v = ((row[i] + DBU8.offset) * DBU8.scale).rounded()
+            let v = ((levels[i] + DBU8.offset) * DBU8.scale).rounded()
             storage[base + i] = UInt8(v.clamped(to: 0...255))
         }
         count += 1
-        newestSeq = seq
+        newestSeq = row.seq
+    }
+
+    /// View > Re-level Waterfall: the next row starts a level epoch, measured afresh.
+    func relevel() {
+        rows.relevel()
+        log("waterfall", "re-level asked")
+    }
+
+    /// A gain stage changed: the next row starts a level epoch.
+    func gainChanged() { rows.gainChanged() }
+
+    /// One line when an epoch begins and one when its floor settles, so a recolour that should
+    /// not have happened can be found in the log.
+    private func logEpoch(before: LevelEpochs.Epoch?) {
+        guard let now = rows.levels.current else { return }
+        if now.id != before?.id {
+            let drawn = now.provisionalDB.map { "\($0) dBFS" } ?? "the first rows' median"
+            log(
+                "waterfall",
+                "level epoch \(now.id) (\(now.reason.rawValue)), drawn at \(drawn) until it settles"
+            )
+        } else if now.settled, before?.settled == false {
+            log("waterfall", "level epoch \(now.id) floor \(now.settledDB ?? .nan) dBFS, held")
+        }
     }
 
     /// Flags the held rows one `CaptureLevel` reading covers, when it is over the clipping floor.
@@ -62,6 +102,27 @@ final class WaterfallBuffer {
         clipped.keptRuns(parts)
     }
 
+    /// Per held slot, the four numbers the shader colours it by: where its bins land across a
+    /// view of `view` (`RowProjection.Map`'s offset and scale), its ramp's cold end in DB_U8
+    /// units (the epoch's floor plus `headroomDB`), and 1 for a row drawn. A row drawn as a gap,
+    /// or an empty slot, has 0 there, which the shader draws as the ground.
+    func slotTerms(view: ClosedRange<UInt64>, headroomDB: Float, into out: inout [SIMD4<Float>]) {
+        if out.count != Self.capacity {
+            out = [SIMD4<Float>](repeating: .zero, count: Self.capacity)
+        }
+        for slot in rows.heldSlots {
+            let floor = rows.floorDB(slot: slot)
+            guard rows.trusted[slot], !floor.isNaN, let g = rows.geometry[slot],
+                let map = RowProjection.map(row: g, view: view, bins: bins)
+            else {
+                out[slot] = .zero
+                continue
+            }
+            let floorU8 = (floor + headroomDB + DBU8.offset) * DBU8.scale
+            out[slot] = SIMD4(Float(map.offset), Float(map.scale), floorU8, 1)
+        }
+    }
+
     /// The row at ring slot `slot`, as a pointer for a texture upload.
     func withRow<T>(slot: Int, _ body: (UnsafeRawPointer) -> T) -> T {
         storage.withUnsafeBytes { body($0.baseAddress! + slot * bins) }
@@ -73,24 +134,20 @@ final class WaterfallBuffer {
 final class SpectrumFeed {
     nonisolated static let bins: UInt32 = 2048
     static let rowsPerSecond: Double = 30
-    /// The ramp's cold end sits this far above the median, so noise, which spreads a few dB
-    /// either side of it, stays in the near-black first stop and only signals get colour.
-    /// Desktop SDRs do the same with a waterfall minimum set above the floor. The floor
-    /// itself follows the gain: a gain change resets the folds, and the held floor is re-taken
-    /// from the next row.
+    /// The waterfall ramp's cold end sits this far above its row's epoch floor, so noise, which
+    /// spreads a few dB either side of the median, stays in the near-black first stop and only
+    /// signals get colour. Desktop SDRs do the same with a waterfall minimum set above the floor.
     static let noiseHeadroomDB: Float = 6
-    /// Where the waterfall's ramp starts: the held floor plus the headroom.
-    var rampFloorDB: Float { floorDB.isNaN ? .nan : floorDB + Self.noiseHeadroomDB }
 
     private(set) var latest: [Float] = []
     private(set) var hold = MaxHold()
-    /// The noise floor the ramp and the spectrum's axis are keyed from. Held, not tracked
-    /// (`HeldFloor`): taken from the smoothed median, it falls as soon as the median is more
-    /// than `HeldFloor.slackDB` under it and rises only after the median has stayed that far over
-    /// it for `HeldFloor.riseSeconds` on the rows' clock. An axis that follows every wobble of
-    /// the median makes the max-hold trace throb, and every row on screen is coloured from this
-    /// floor, so a floor that rose with a keyed handheld clipping the radio recoloured the rows
-    /// already drawn. Reset on a retune and a gain change, which re-take it at once.
+    /// The noise floor the spectrum's axis and the readings are keyed from, on the snapshot rows.
+    /// Held, not tracked (`HeldFloor`): taken from the smoothed median, it falls as soon as the
+    /// median is more than `HeldFloor.slackDB` under it and rises only after the median has stayed
+    /// that far over it for `HeldFloor.riseSeconds` on the rows' clock, because an axis that
+    /// follows every wobble of the median makes the max-hold trace throb. Reset on a move of the
+    /// capture and a gain change, which re-take it at once. The waterfall's floors are its own
+    /// (`WaterfallRows`).
     var floorDB: Float { heldFloor.floorDB }
     private var heldFloor = HeldFloor()
     /// The median of the newest row, smoothed over about ten rows.
@@ -98,10 +155,40 @@ final class SpectrumFeed {
     private(set) var rows = 0
     private(set) var gaps = 0
     private(set) var descriptor: Leyline_V1_StreamDescriptor?
+    /// The waterfall's `ROW_MAX` subscription's descriptor: its `looks_per_row` is how many looks
+    /// each row is the loudest of.
+    private(set) var waterfallDescriptor: Leyline_V1_StreamDescriptor?
+    /// The waterfall subscription's accumulation as the proto names it, as `ley --json` prints
+    /// it; empty before the daemon answered.
+    var waterfallAccumulation: String {
+        switch waterfallDescriptor?.fft.accumulation {
+        case .rowSnapshot?: "ROW_SNAPSHOT"
+        case .rowMean?: "ROW_MEAN"
+        case .rowMax?: "ROW_MAX"
+        default: ""
+        }
+    }
+    var waterfallLooksPerRow: UInt32 { waterfallDescriptor?.fft.looksPerRow ?? 0 }
     private(set) var error: LeylineError?
     let waterfall = WaterfallBuffer()
 
     private var task: Task<Void, Never>?
+    private var waterfallTask: Task<Void, Never>?
+    /// The tuning of the newest snapshot row, so a move of the capture by any client, not only
+    /// this window's, starts the max hold and the held floor again.
+    private var snapshotTuning: SnapshotTuning?
+    private struct SnapshotTuning: Equatable {
+        var centerHz: UInt64
+        var spanHz: UInt64
+        var generation: UInt64
+    }
+    /// Where `latest` was captured, as its frame says, so the trace is drawn there and not at a
+    /// centre the mirror moved to before the rows did; nil before a row or from a daemon that
+    /// does not say.
+    var latestSpan: (centerHz: UInt64, spanHz: UInt64)? {
+        guard let t = snapshotTuning, t.centerHz > 0, t.spanHz > 0 else { return nil }
+        return (t.centerHz, t.spanHz)
+    }
     /// The capture the current rows belong to, so a caller that folds them (the app's auto
     /// squelch) can tell rows of this span from rows of the one before.
     private(set) var subscribedCapture: String?
@@ -134,6 +221,7 @@ final class SpectrumFeed {
             if gains != subscribedGains {
                 subscribedGains = gains
                 resetFolds()
+                waterfall.gainChanged()
             }
             return
         }
@@ -165,6 +253,30 @@ final class SpectrumFeed {
                 }
             }
         }
+        waterfallTask = Task { [weak self] in
+            do {
+                let (desc, rows) = try await connection.fft(
+                    capture: id, bins: Self.bins, rowsPerSecond: Self.rowsPerSecond,
+                    accumulation: .rowMax)
+                guard let self else { return }
+                self.waterfallDescriptor = desc
+                log(
+                    "feed",
+                    "waterfall fft \(desc.streamID): \(desc.fft.bins) bins, \(desc.fft.rowsPerSecond) rows/s, \(desc.fft.accumulation), \(desc.fft.looksPerRow) looks a row"
+                )
+                for try await row in rows {
+                    if Task.isCancelled { return }
+                    signposter.emitEvent("row", "seq=\(row.seq)")
+                    self.waterfall.append(row, captureID: id)
+                }
+                log("feed", "waterfall fft stream ended")
+            } catch {
+                if !Task.isCancelled {
+                    self?.error = LeylineError(error)
+                    log("feed", "waterfall fft stream failed: \(LeylineError(error))")
+                }
+            }
+        }
     }
 
     /// Ends the subscription and forgets what it counted: `rows` counts one subscription's rows,
@@ -172,6 +284,9 @@ final class SpectrumFeed {
     func stop() {
         task?.cancel()
         task = nil
+        waterfallTask?.cancel()
+        waterfallTask = nil
+        snapshotTuning = nil
         subscribedCapture = nil
         subscribedRate = 0
         subscribedGains = []
@@ -179,20 +294,24 @@ final class SpectrumFeed {
         gaps = 0
     }
 
-    /// The capture moved: the held values belong to the old span.
+    /// The capture moved: the spectrum's held values belong to the old span. The waterfall keeps
+    /// its rows and their floors, and starts its own epochs from its rows' tuning (`WaterfallRows`).
     func resetFolds() {
         hold.reset()
         heldFloor.reset()
         medianDB = .nan
     }
 
-    /// Starts a fresh max-hold trace without moving the live trace or recolouring the waterfall.
+    /// Starts a fresh max-hold trace without moving the live trace.
     func clearMaxHold() {
         hold.reset()
     }
 
     private func ingest(_ row: FFTRow) {
-        signposter.emitEvent("row", "seq=\(row.seq)")
+        let tuning = SnapshotTuning(
+            centerHz: row.centerHz, spanHz: row.spanHz, generation: row.tuningGeneration)
+        if let t = snapshotTuning, t != tuning { resetFolds() }
+        snapshotTuning = tuning
         latest = row.levelsDB
         if hold.levelsDB.count != row.levelsDB.count { hold.reset() }
         hold.fold(row.levelsDB)
@@ -204,7 +323,6 @@ final class SpectrumFeed {
         if !before.isNaN, floorDB != before {
             log("feed", "floor \(before) -> \(floorDB) dBFS (median \(medianDB))")
         }
-        waterfall.append(row.levelsDB, seq: row.seq, time: row.time)
         rows += 1
         if row.gap != nil { gaps += 1 }
         if rows % 900 == 0 { log("feed", "\(rows) rows, \(gaps) gaps, floor \(floorDB) dBFS") }

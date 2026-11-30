@@ -586,7 +586,13 @@ import LeylineClient
                         ControlWaterfallTag(name: $0.name, hz: $0.frequencyHz)
                     }
                     : nil,
-                claims: s.claimRows.isEmpty ? nil : s.claimRows.map(ControlClaim.init))
+                claims: s.claimRows.isEmpty ? nil : s.claimRows.map(ControlClaim.init),
+                waterfall: s.capture == nil
+                    ? nil
+                    : ControlWaterfall(
+                        rows: s.spectrum.waterfall.rows,
+                        accumulation: s.spectrum.waterfallAccumulation,
+                        looksPerRow: s.spectrum.waterfallLooksPerRow))
         }
 
         /// The Radio sidebar's decoder rows, nil when it has none.

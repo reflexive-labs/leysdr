@@ -29,6 +29,7 @@ struct SpectrumView: View {
             hold: session.maxHold ? feed.hold.levelsDB : [],
             floorDB: feed.floorDB,
             capture: session.capture,
+            rowSpan: feed.latestSpan,
             range: session.visibleRange,
             tunedHz: session.tunedHz,
             channel: session.channel
@@ -84,6 +85,9 @@ struct SpectrumView: View {
         var hold: [Float]
         var floorDB: Float
         var capture: Leyline_V1_Capture?
+        /// Where the latest row was captured (`SpectrumFeed.latestSpan`); the capture's own
+        /// centre and rate when the row does not say.
+        var rowSpan: (centerHz: UInt64, spanHz: UInt64)?
         var range: ClosedRange<UInt64>?
         var tunedHz: UInt64?
         var channel: Leyline_V1_Channel?
@@ -167,7 +171,8 @@ struct SpectrumView: View {
         let bottom = floor - Self.belowFloorDB
         let top = floor + Self.aboveFloorDB
         let columns = Columns(
-            range: range, captureCenterHz: cap.centerHz, captureSpanHz: cap.sampleRate,
+            range: range, captureCenterHz: rows.rowSpan?.centerHz ?? cap.centerHz,
+            captureSpanHz: rows.rowSpan?.spanHz ?? cap.sampleRate,
             bins: latest.count, width: size.width)
 
         if rows.hold.count == latest.count {

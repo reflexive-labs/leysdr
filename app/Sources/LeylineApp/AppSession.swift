@@ -575,28 +575,20 @@ final class AppSession {
     @ObservationIgnored private var loggedOnAirEntry: String?
     var isLive: Bool { if case .live = connection { true } else { false } }
 
-    /// The waterfall's cold end: the squelch, as a level per bin, so raising the squelch darkens
-    /// the noise and only signals above the squelch are coloured, the way desktop SDRs tie the
-    /// waterfall minimum to the floor. The squelch is a channel power over the channel's width;
-    /// per bin it is `squelch − 10·log10(bandwidth / bin width)`, the auto squelch's own scaling
-    /// in reverse.
-    /// With the squelch off, or before a floor is known, the feed's floor plus its headroom.
-    var rampFloorDB: Float {
-        squelchPerBinDB ?? spectrum.rampFloorDB
-    }
-
-    /// How far below the cold end the waterfall fades to the background, when the cold end is
-    /// the squelch: anything below the squelch goes dark rather than sitting at the ramp's first
-    /// stop. Zero with the squelch off, where the cold end is a headroom over the noise and the
-    /// noise stays a faint teal.
-    static let squelchFadeDB: Float = 6
-    var rampFadeDB: Float { squelchPerBinDB == nil ? 0 : Self.squelchFadeDB }
-
-    /// How far the ramp reaches above its cold end: six stops over 40 dB, fixed, so a row keeps
-    /// its colour while it scrolls and only a squelch change recolours the waterfall. A hot end
-    /// that followed the loudest level on the band recoloured every row on screen whenever
-    /// something anywhere in the capture, on screen or not, keyed up or went quiet.
+    /// How far the waterfall's ramp reaches above its cold end: six stops over 40 dB, fixed, so a
+    /// row keeps its colour while it scrolls. A hot end that followed the loudest level on the
+    /// band recoloured every row on screen whenever something anywhere in the capture, on screen
+    /// or not, keyed up or went quiet. The cold end is each row's level epoch's floor plus
+    /// `SpectrumFeed.noiseHeadroomDB` (`WaterfallRows`); the squelch is not in it, so a squelch,
+    /// mode or bandwidth change recolours nothing already drawn.
     static let rampRangeDB: Float = 40
+
+    /// View > Re-level Waterfall: the rows from now on are coloured from a floor measured afresh,
+    /// for when the band's noise has moved and the epoch's floor no longer suits it. The rows
+    /// already drawn keep theirs.
+    func relevelWaterfall() {
+        spectrum.waterfall.relevel()
+    }
 
     /// The band's floor at the channel's width, the auto squelch's scaling of the feed's held
     /// floor. Nil until the floor is known.
@@ -647,19 +639,6 @@ final class AppSession {
             now.sampleIndex >= time.sampleIndex
         else { return nil }
         return Double(now.sampleIndex - time.sampleIndex) / Double(cap.sampleRate)
-    }
-
-    /// The squelch as a level per bin, or nil when it is off or there is no floor to bound it.
-    private var squelchPerBinDB: Float? {
-        let feed = spectrum
-        guard let ch = channel, ch.squelchDb.isFinite, let cap = capture, cap.sampleRate > 0,
-            ch.bandwidthHz > 0, !feed.floorDB.isNaN
-        else {
-            return nil
-        }
-        let binWidth = Double(cap.sampleRate) / Double(SpectrumFeed.bins)
-        let perBin = Float(ch.squelchDb - 10 * log10(Double(ch.bandwidthHz) / binWidth))
-        return max(perBin, feed.floorDB - 10)
     }
 
     /// The radio whose tuning range applies: the capture's device, else the first connected one,
