@@ -2484,6 +2484,10 @@ scenes:
       expanded_band: 2m
       settle: 2
     app:
+      # The tune the window makes at launch is refused and said once, by the chip, its tooltip
+      # and the menu: the strip under the spectrum holds no notice or error, so the empty
+      # state's words come first in notices.
+      - {cmd: state, expect: {popover: "", notices.0: "Pick a band to listen. The sidebar's bands set the radio, the mode and the squelch at once."}}
       - {cmd: hover, identifier: toolbar.device, expect: {tooltip: "SDR++ is using the HackRF One. Quit it, then try again."}}
       - {cmd: press, identifier: toolbar.device}
       - {cmd: wait, seconds: 1}

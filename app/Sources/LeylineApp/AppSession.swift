@@ -1179,7 +1179,7 @@ final class AppSession {
                 "adopted capture \(cap.captureID) at \(cap.centerHz) Hz, \(cap.sampleRate) S/s, channel \(channelID ?? "none")"
             )
             if channelID == nil, state.channels(in: cap.captureID).isEmpty {
-                Task { await tuneCreating(hz: cap.centerHz) }
+                Task { await tuneCreating(hz: cap.centerHz, automatic: true) }
             }
             return
         }
@@ -1208,7 +1208,7 @@ final class AppSession {
                 adopted = false
                 return
             }
-            Task { await select(band: b) }
+            Task { await select(band: b, automatic: true) }
         }
     }
 
@@ -1221,20 +1221,25 @@ final class AppSession {
     /// does. With `hz`, the band arrives tuned there rather than at its centre, and the capture
     /// sits where that frequency is inside it: a drag past the rail's end cap lands on the
     /// neighbour's near edge. A switch that would pause a job on the capture asks first
-    /// (`retuneQuestion`).
-    func select(band: Band, at hz: UInt64? = nil) async {
+    /// (`retuneQuestion`). `automatic` is the window's own tune at launch and on reconnecting,
+    /// which nobody asked for: a radio another program holds refuses it, and the device chip and
+    /// menu already say who holds it, so the refusal is logged and not said again in the strip
+    /// (`RadioHolder.saysItself`).
+    func select(band: Band, at hz: UInt64? = nil, automatic: Bool = false) async {
         let waited = waitForSweep("select band \(band.name)") {
-            Task { await self.select(band: band, at: hz) }
+            Task { await self.select(band: band, at: hz, automatic: automatic) }
         }
         if waited { return }
         if let (cap, centre) = bandMove(band, at: hz),
             asksBeforeMoving(
                 cap, centre: centre, rate: cap.sampleRate, before: "band \(band.name)",
-                proceed: { Task { await self.moveToBand(band, at: hz) } })
+                proceed: {
+                    Task { await self.moveToBand(band, at: hz, quietHeld: automatic) }
+                })
         {
             return
         }
-        await moveToBand(band, at: hz)
+        await moveToBand(band, at: hz, quietHeld: automatic)
     }
 
     /// A click on a sidebar row: the band tunes as it always has. A group row tunes through the
@@ -1345,7 +1350,11 @@ final class AppSession {
 
     /// `quietBusy` is a sweep's resume: a radio refused as busy is said once, by the sweep's own
     /// line under its band or its notice, so the refusal here is logged and not shown again.
-    private func moveToBand(_ band: Band, at hz: UInt64?, quietBusy: Bool = false) async {
+    /// `quietHeld` is a tune nobody asked for (`select(band:at:automatic:)`): a refusal because
+    /// another program holds the radio is said by the device chip and menu, and only logged here.
+    private func moveToBand(
+        _ band: Band, at hz: UInt64?, quietBusy: Bool = false, quietHeld: Bool = false
+    ) async {
         guard !busy, daemon != nil else { return }
         if let why = outOfRangeWords(band) {
             notice = "\(band.name) is \(why)"
@@ -1400,6 +1409,10 @@ final class AppSession {
                 log("session", "select band \(band.name) after the sweep: \(e.code) \(e.message)")
                 return
             }
+            if quietHeld, saysItself(e) {
+                log("session", "select band \(band.name) unasked: \(e.code) \(reason(e))")
+                return
+            }
             lastError = explained(e)
         }
     }
@@ -1413,6 +1426,14 @@ final class AppSession {
         RadioHolder.reason(
             e, deviceID: deviceID ?? device?.deviceID ?? (try? pickDevice())?.deviceID,
             devices: state.devices, daemonPID: state.daemon.pid)
+    }
+
+    /// Whether a refusal is a radio another program holds, which the device chip, its tooltip
+    /// and the device menu already say (`RadioHolder.saysItself`).
+    private func saysItself(_ e: LeylineError) -> Bool {
+        RadioHolder.saysItself(
+            e, deviceID: device?.deviceID ?? (try? pickDevice())?.deviceID,
+            devices: state.devices)
     }
 
     /// `e` with `reason(_:)` as its message, for the notice strip.
@@ -1960,7 +1981,10 @@ final class AppSession {
     /// No channel yet (a capture adopted from another client, or the first click): the centre
     /// moves if it must, then a channel on the band's defaults, a sink, a measured squelch. One
     /// at a time, because a drag with no channel once asked for thirteen.
-    private func tuneCreating(hz: UInt64) async {
+    /// `automatic` is the window's own first channel on an adopted capture, which nobody asked
+    /// for: a held radio's refusal is left to the device chip, as `select(band:at:automatic:)`
+    /// leaves it.
+    private func tuneCreating(hz: UInt64, automatic: Bool = false) async {
         guard let cap = capture, let writes, !creatingChannel else { return }
         creatingChannel = true
         defer { creatingChannel = false }
@@ -1992,8 +2016,10 @@ final class AppSession {
             try await ensureSink(on: ch)
             await measureSquelch(channel: ch, sampleRate: cap.sampleRate, bandwidthHz: bw)
         } catch {
-            lastError = explained(LeylineError(error))
-            log("tune", "could not make a channel at \(hz) Hz: \(LeylineError(error))")
+            let e = LeylineError(error)
+            log("tune", "could not make a channel at \(hz) Hz: \(e)")
+            if automatic, saysItself(e) { return }
+            lastError = explained(e)
         }
     }
 

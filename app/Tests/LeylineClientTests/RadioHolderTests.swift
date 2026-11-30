@@ -155,6 +155,28 @@ final class RadioHolderTests: XCTestCase {
             "the target names the radio")
     }
 
+    func testOnlyABusyRefusalOnAHeldRadioSaysItself() {
+        let d = held(by: "SDR++", pid: 412)
+        let busy = LeylineError(code: "DEVICE_BUSY", message: Self.raw)
+        XCTAssertTrue(RadioHolder.saysItself(busy, deviceID: "dev_1", devices: [d]))
+        XCTAssertTrue(
+            RadioHolder.saysItself(busy, deviceID: nil, devices: [d]), "the one radio held")
+        XCTAssertFalse(
+            RadioHolder.saysItself(
+                LeylineError(code: "FREQ_OUT_OF_RANGE", message: "out of range"),
+                deviceID: "dev_1", devices: [d]),
+            "another refusal is shown")
+        var free = d
+        free.features = [:]
+        XCTAssertFalse(
+            RadioHolder.saysItself(busy, deviceID: "dev_1", devices: [free]),
+            "busy with Leyline's own work: the chip says nothing of it")
+        let other = held(by: "GQRX", id: "dev_2")
+        XCTAssertFalse(
+            RadioHolder.saysItself(busy, deviceID: "dev_1", devices: [free, other]),
+            "the radio acted on is not the held one")
+    }
+
     func testTheErrorFormReadsItsTarget() {
         let d = held(by: "leylined", pid: Self.daemonPID)
         let e = LeylineError(code: "DEVICE_BUSY", message: Self.raw, target: "dev_1")
