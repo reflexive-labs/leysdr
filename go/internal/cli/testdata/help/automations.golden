@@ -5,10 +5,13 @@ a turn in its conversation with the note it wrote for itself.
 
 An automation waits for the clock or for the radio: a carrier coming up or
 going down in a range, a decoded record, a job ending. One that waits for a
-carrier keeps a monitor on its range, and yields the radio when somebody
-tunes it elsewhere: STATE says "waiting for radio" until it can go back. It
-can listen to the carrier, record it, add a line to a note ('ley notes'),
-post a notification and wake the assistant.
+carrier keeps a monitor on its range. When somebody is listening on the
+radio and their channel and the range fit one capture, the daemon moves the
+radio's centre under their channel and the two share it; otherwise it yields
+the radio: STATE says "waiting for radio" until it can go back. It can
+listen to the carrier, record it (RECORDINGS counts the recordings it kept,
+which 'ley recordings' lists), add a line to a note ('ley notes'), post a
+notification and wake the assistant.
 
 An automation is the daemon's, so it outlives the terminal or app that made
 it and a restart. Each one expires (after a day unless it was made to last

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -199,5 +200,28 @@ func TestAutomationRadioWords(t *testing.T) {
 	}
 	if got := automationStateCell(ui.Style{}, waiting); got != "waiting for radio" {
 		t.Errorf("a carrier automation waiting for the radio says so: %q", got)
+	}
+}
+
+// RECORDINGS counts what the daemon lists on each automation, and is left out of a table where
+// no automation kept one.
+func TestAutomationsTableCountsTheRecordingsKept(t *testing.T) {
+	t.Parallel()
+	every := &leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Schedule{Schedule: &leylinev1.Schedule{
+		Kind: &leylinev1.Schedule_EveryMs{EveryMs: 3_600_000},
+	}}}
+	table := func(all ...*leylinev1.Automation) string {
+		var out strings.Builder
+		app := &App{Stdout: &out, IsTTY: func() bool { return false }, TermWidth: func() int { return 200 }}
+		printAutomationTable(app, all, false, time.Now())
+		return out.String()
+	}
+	kept := &leylinev1.Automation{Name: "GMRS log", When: every, MaxFirings: 100, RecordingIds: []string{"ley://recordings/job_a", "ley://recordings/job_b"}}
+	quiet := &leylinev1.Automation{Name: "quiet", When: every, MaxFirings: 100}
+	if out := table(kept, quiet); !strings.Contains(out, "RECORDINGS") || !strings.Contains(out, "2") {
+		t.Errorf("the count is a column:\n%s", out)
+	}
+	if out := table(quiet); strings.Contains(out, "RECORDINGS") {
+		t.Errorf("a table with none kept leaves the column out:\n%s", out)
 	}
 }

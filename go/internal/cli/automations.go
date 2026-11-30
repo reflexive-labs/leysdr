@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,10 +33,13 @@ a turn in its conversation with the note it wrote for itself.
 
 An automation waits for the clock or for the radio: a carrier coming up or
 going down in a range, a decoded record, a job ending. One that waits for a
-carrier keeps a monitor on its range, and yields the radio when somebody
-tunes it elsewhere: STATE says "waiting for radio" until it can go back. It
-can listen to the carrier, record it, add a line to a note ('ley notes'),
-post a notification and wake the assistant.
+carrier keeps a monitor on its range. When somebody is listening on the
+radio and their channel and the range fit one capture, the daemon moves the
+radio's centre under their channel and the two share it; otherwise it yields
+the radio: STATE says "waiting for radio" until it can go back. It can
+listen to the carrier, record it (RECORDINGS counts the recordings it kept,
+which 'ley recordings' lists), add a line to a note ('ley notes'), post a
+notification and wake the assistant.
 
 An automation is the daemon's, so it outlives the terminal or app that made
 it and a restart. Each one expires (after a day unless it was made to last
@@ -208,6 +212,8 @@ func printAutomationTable(app *App, all []*leylinev1.Automation, wide bool, now 
 		{head: "FIRED"},
 		{head: "LAST", drop: 1},
 		{head: "NEXT", drop: 1},
+		// The recordings its record action kept (recording_ids), which `ley recordings` lists.
+		{head: "RECORDINGS", drop: 3, hideEmpty: true},
 	}
 	if wide {
 		cols = append(cols, column{head: "ID"})
@@ -221,6 +227,7 @@ func printAutomationTable(app *App, all []*leylinev1.Automation, wide bool, now 
 			fmt.Sprintf("%d of %d", a.GetFirings(), a.GetMaxFirings()),
 			automationClock(s, a.GetLastFiredAtNs(), now),
 			automationClock(s, a.GetNextFireAtNs(), now),
+			absentIfEmpty(s, automationKept(a)),
 		}
 		if wide {
 			cells = append(cells, s.Muted(a.GetAutomationId()))
@@ -244,6 +251,14 @@ func printAutomationTable(app *App, all []*leylinev1.Automation, wide bool, now 
 		hidden := slices.Concat(dropped, []string{"ID"})
 		fmt.Fprintf(app.Stdout, "%s  %s\n", s.Cmd("ley automations --wide"), s.Muted("adds "+strings.Join(hidden, ", ")))
 	}
+}
+
+// automationKept is how many recordings the daemon lists on the automation, empty for none.
+func automationKept(a *leylinev1.Automation) string {
+	if n := len(a.GetRecordingIds()); n > 0 {
+		return strconv.Itoa(n)
+	}
+	return ""
 }
 
 // automationWhen is the `when` as a person says it: "every 1 h", "daily at 08:30", "once at 15:04".
