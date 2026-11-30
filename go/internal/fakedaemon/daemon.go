@@ -188,6 +188,8 @@ type Daemon struct {
 	// return cleanly (EOF on the client) before the server is stopped, as the
 	// Swift daemon finishes its subscriber streams on shutdown.
 	closing chan struct{}
+	// stopped is set under mu when Serve shuts down: the job loops write no more files.
+	stopped bool
 }
 
 // eventHistoryLimit is how many events WatchEvents(since_seq) can replay.
@@ -342,6 +344,11 @@ func (d *Daemon) Serve(ctx context.Context, socketPath string) error {
 		// End every stream cleanly first (clients see EOF, not a dropped
 		// transport), then wait briefly for handlers before forcing the stop.
 		close(d.closing)
+		// The job loops write recordings and clips under mu; once stopped is set they write
+		// nothing more, so a test's temp directory can go as soon as Serve returns.
+		d.mu.Lock()
+		d.stopped = true
+		d.mu.Unlock()
 		graceful := make(chan struct{})
 		go func() { srv.GracefulStop(); close(graceful) }()
 		select {

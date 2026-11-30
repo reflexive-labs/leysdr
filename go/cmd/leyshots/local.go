@@ -151,10 +151,13 @@ type localRun struct {
 	bg  map[string]*bgProcess
 }
 
-// leyCmd is a ley command against the scene's daemon and bookmarks.
+// leyCmd is a ley command against the scene's daemon and bookmarks, run from the checkout's root,
+// so a file argument such as app/checks/automations/gmrs-log.json names the same file whatever
+// directory leyshots was started in (and affected.go counts it among the scene's inputs).
 func (l *localRun) leyCmd(ctx context.Context, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, l.c.o.ley, args...)
 	cmd.Env = append(os.Environ(), l.daemon.env...)
+	cmd.Dir = l.c.o.root
 	return cmd
 }
 

@@ -37,6 +37,31 @@ func TestMatchesAny(t *testing.T) {
 	}
 }
 
+// A file under app/checks that a scene's ley or ley_bg step names is one of the scene's inputs:
+// the path is from the checkout's root, where the step runs, and a change to it selects the scene
+// rather than standing uncovered.
+func TestLeyStepArgumentsAreInputs(t *testing.T) {
+	root := t.TempDir()
+	f := &CheckFile{dir: filepath.Join(root, "app", "checks"), Scenes: []CheckScene{
+		{Name: "automations-radio", App: []AppCommand{
+			{Cmd: "ley", Args: []string{"automations", "create", "app/checks/automations/gmrs-log.json"}},
+			{Cmd: "ley_bg", ID: "t", Args: []string{"tune", "146.52"}},
+		}},
+		{Name: "other", App: []AppCommand{{Cmd: "ley", Args: []string{"notes", "show", "app/checks/elsewhere.txt"}}}},
+	}}
+	want := filepath.Join(root, "app", "checks", "automations", "gmrs-log.json")
+	if got := f.Scenes[0].inputs(f.Path); len(got) != 1 || got[0] != want {
+		t.Errorf("inputs %v, want [%s]", got, want)
+	}
+	sel := f.affected(root, []string{"app/checks/automations/gmrs-log.json", "app/checks/unread.json"}, nil)
+	if len(sel.scenes) != 1 || sel.scenes[0].Name != "automations-radio" {
+		t.Errorf("selected %v", sel.scenes)
+	}
+	if len(sel.uncovered) != 1 || sel.uncovered[0] != "app/checks/unread.json" {
+		t.Errorf("uncovered %v", sel.uncovered)
+	}
+}
+
 // git runs git in dir with no global or system configuration.
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()

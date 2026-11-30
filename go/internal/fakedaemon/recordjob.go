@@ -317,7 +317,7 @@ func (d *Daemon) runRecord(jobID string) {
 			// closes it, so a cancelled recording is complete.
 			if partOpen {
 				d.mu.Lock()
-				if j := d.jobs[jobID]; j != nil && j.record != nil {
+				if j := d.jobs[jobID]; j != nil && j.record != nil && !d.stopped {
 					j.record.closePart(partStartMs, elapsed, d.clippingLocked(j.captureID))
 				}
 				d.mu.Unlock()
@@ -327,7 +327,7 @@ func (d *Daemon) runRecord(jobID string) {
 		}
 		d.mu.Lock()
 		j := d.jobs[jobID]
-		if j == nil || j.record == nil || j.proto.State != leylinev1.JobState_RUNNING {
+		if d.stopped || j == nil || j.record == nil || j.proto.State != leylinev1.JobState_RUNNING {
 			d.mu.Unlock()
 			return
 		}
@@ -509,7 +509,7 @@ func (d *Daemon) finishRecord(jobID string, state leylinev1.JobState, endedBy st
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	j := d.jobs[jobID]
-	if j == nil {
+	if j == nil || d.stopped {
 		return
 	}
 	by := &leylinev1.ClientInfo{ClientId: "daemon", Kind: "job", Label: "record"}

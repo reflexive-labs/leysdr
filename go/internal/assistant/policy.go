@@ -121,6 +121,8 @@ const (
 	RowLongAutomation = "make a long-lived automation"
 	// RowCancelAutomation is cancelling an automation another conversation or client made.
 	RowCancelAutomation = "cancel another conversation's automation"
+	// RowAutomationWebhook is an automation whose notify action posts each event to a webhook.
+	RowAutomationWebhook = "make an automation with a webhook"
 )
 
 // LongAutomationHours is how long an automation may last before making one asks: one that
@@ -216,6 +218,26 @@ var rows = []row{
 		return fmt.Sprintf("make the automation %q, which runs on its own for %s, longer than a day, until it expires or is cancelled",
 			strArg(args, "name"), hoursPhrase(hours)), true
 	}},
+	// Every automation with a webhook asks, whatever was granted before: each one sends what the
+	// radio heard to a URL of its own, off this machine, for as long as it lives.
+	{RowAutomationWebhook, ClassOutward, true, func(_ *Policy, tool string, args map[string]any) (string, bool) {
+		if tool != "create_automation" {
+			return "", false
+		}
+		then, _ := args["then"].([]any)
+		for _, a := range then {
+			act, _ := a.(map[string]any)
+			if !strings.EqualFold(strings.TrimSpace(strArg(act, "action")), "notify") {
+				continue
+			}
+			to := strings.TrimSpace(strArg(act, "to"))
+			if scheme, rest, _ := strings.Cut(to, ":"); strings.EqualFold(strings.TrimSpace(scheme), "webhook") {
+				return fmt.Sprintf("make the automation %q, which sends every event it fires on (what was heard, where and when) to %s, off this machine",
+					strArg(args, "name"), strings.TrimSpace(rest)), true
+			}
+		}
+		return "", false
+	}},
 	{RowCancelAutomation, ClassOthers, true, func(p *Policy, tool string, args map[string]any) (string, bool) {
 		if tool != "cancel_automation" {
 			return "", false
@@ -272,9 +294,11 @@ var ToolRows = map[string][]string{
 	// A note only grows, so writing one loses nothing; reading one is received text unless every
 	// word in it is the assistant's own (Policy.ReadsReceived).
 	"write_note": nil, "read_note": nil,
-	// An automation that expires within a day runs; a longer one, and cancelling one another
-	// conversation made, ask.
-	"create_automation": {RowLongAutomation},
+	// An automation that expires within a day runs, whatever it waits for and whether it listens,
+	// records, notes, posts a notification or wakes: a carrier automation yields the radio to a
+	// person and never interrupts a recording. A longer one, one with a webhook, and cancelling one
+	// another conversation made, ask.
+	"create_automation": {RowLongAutomation, RowAutomationWebhook},
 	"list_automations":  nil,
 	"cancel_automation": {RowCancelAutomation},
 }

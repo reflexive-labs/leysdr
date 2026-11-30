@@ -320,7 +320,7 @@ func (d *Daemon) openClipsLocked(j *fakeJob, hz uint64, mode leylinev1.DemodMode
 // lock.
 func (d *Daemon) endClipsLocked(j *fakeJob, endedBy string) {
 	r := j.record
-	if r == nil || j.proto.GetDecode() == nil {
+	if r == nil || j.proto.GetDecode() == nil || d.stopped {
 		return
 	}
 	if !j.keep || len(r.manifest.Parts) == 0 {

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
 )
 
 // The gate, row by row: what runs, what asks, and the words it asks with.
@@ -184,6 +186,39 @@ func TestPolicyRows(t *testing.T) {
 			name: "a day's automation after received text still runs", tool: "create_automation", args: map[string]any{"name": "n"},
 			prepare: func(p *Policy) { p.Received() },
 		},
+		// The radio automations: listen, record, note, a notification and a wake run; a webhook asks.
+		{
+			name: "a carrier automation that listens, records and notes runs", tool: "create_automation",
+			args: map[string]any{"name": "GMRS follow", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{
+				map[string]any{"action": "listen"},
+				map[string]any{"action": "record"},
+				map[string]any{"action": "note", "name": "g.md"},
+				map[string]any{"action": "notify", "to": "macos"},
+				map[string]any{"action": "wake"},
+			}},
+		},
+		{
+			name: "a carrier automation after received text still runs", tool: "create_automation",
+			args:    map[string]any{"name": "f", "when": map[string]any{"carrier": map[string]any{"range": "ch18"}}, "then": []any{map[string]any{"action": "record"}}},
+			prepare: func(p *Policy) { p.Received() },
+		},
+		{
+			name: "an automation with a webhook asks", tool: "create_automation",
+			args: map[string]any{
+				"name": "ch18 hook", "when": map[string]any{"carrier": map[string]any{"range": "ch18"}},
+				"then": []any{map[string]any{"action": "notify", "to": "webhook:https://h.example/x"}},
+			},
+			wantAsk: true, wantSays: []string{`make the automation "ch18 hook", which sends every event it fires on`, "to https://h.example/x, off this machine"},
+		},
+		{
+			name: "a webhook automation after received text asks every time", tool: "create_automation",
+			args: map[string]any{
+				"name": "h", "when": map[string]any{"every_minutes": 5.0},
+				"then": []any{map[string]any{"action": "notify", "to": "Webhook:http://h/x"}},
+			},
+			prepare: func(p *Policy) { p.Received() },
+			wantAsk: true, wantSays: []string{"off this machine", ReceivedReason},
+		},
 		{
 			name: "cancelling an automation it made runs", tool: "cancel_automation", args: map[string]any{"automation": "auto_mine"},
 			prepare: func(p *Policy) {
@@ -236,6 +271,28 @@ func TestPolicyRows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A webhook automation asks every time: its question offers once only, so no answer grants the
+// next one, and each sends to a URL of its own.
+func TestAutomationWebhookAsksEveryTime(t *testing.T) {
+	t.Parallel()
+	p := NewPolicy()
+	args := map[string]any{
+		"name": "h", "when": map[string]any{"every_minutes": 5.0},
+		"then": []any{map[string]any{"action": "notify", "to": "webhook:https://h.example/x"}},
+	}
+	d := p.Check("create_automation", args)
+	if !d.Asks() || len(d.Offers) != 1 || d.Offers[0] != leylinev1.ApprovalScope_APPROVAL_SCOPE_ONCE {
+		t.Fatalf("decision: %+v", d)
+	}
+	p.Grant(Grant{Rows: []string{RowAutomationWebhook}, CallID: "call_1"})
+	if !p.Check("create_automation", args).Asks() {
+		t.Error("a grant let the next webhook automation through")
+	}
+	if c, _ := RowClass(RowAutomationWebhook); c != ClassOutward {
+		t.Errorf("class %q", c)
 	}
 }
 

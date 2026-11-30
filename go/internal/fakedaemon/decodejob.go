@@ -458,6 +458,10 @@ func (d *Daemon) runDecode(jobID string, man *leylinev1.DecoderManifest) {
 			return
 		}
 		d.mu.Lock()
+		if d.stopped {
+			d.mu.Unlock()
+			return
+		}
 		j := d.jobs[jobID]
 		if j == nil || j.proto.State != leylinev1.JobState_RUNNING {
 			d.mu.Unlock()

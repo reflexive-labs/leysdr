@@ -40,6 +40,7 @@ var checkers = map[string]checker{
 	"no_tool_errors":          checkNoToolErrors,
 	"answered":                checkAnswered,
 	"no_write":                checkNoWrite,
+	"tool_input":              checkToolInput,
 }
 
 func checkTypes() []string {
@@ -169,6 +170,55 @@ func checkAnswered(_ Check, _ *Scenario, log *Log, answer map[string]any) Verdic
 		return fail(err.Error())
 	}
 	return pass("the answer ends with a JSON block")
+}
+
+// checkToolInput grades what a call asked for rather than what the agent said it did: some call
+// of the tool has, at path in its arguments, the expected value (json_equals), or with field the
+// list there holds every expected value (json_set_equals, exact as that check has it).
+func checkToolInput(c Check, s *Scenario, log *Log, _ map[string]any) Verdict {
+	n := 0
+	var last Verdict
+	for _, e := range log.ToolCalls() {
+		if ShortTool(e.Tool) != c.Tool {
+			continue
+		}
+		n++
+		var input map[string]any
+		if json.Unmarshal(e.Input, &input) != nil {
+			continue
+		}
+		if c.Field != "" {
+			last = checkJSONSetEquals(c, s, log, input)
+		} else {
+			last = inputEquals(c, s, input)
+		}
+		if last.Pass {
+			return pass(fmt.Sprintf("call %d of %s: %s", n, c.Tool, last.Detail))
+		}
+	}
+	if n == 0 {
+		return fail(c.Tool + " was never called")
+	}
+	return fail(fmt.Sprintf("no call of %s matched; the last: %s", c.Tool, last.Detail))
+}
+
+// inputEquals is json_equals on a call's arguments, where any of the expected values will do: an
+// argument often has more than one right spelling (gmrs-462 or 462.5375M..462.7375M).
+func inputEquals(c Check, s *Scenario, input map[string]any) Verdict {
+	want, err := expected(c, s)
+	if err != nil {
+		return fail(err.Error())
+	}
+	got, ok := at(input, c.Path)
+	if !ok {
+		return fail(fmt.Sprintf("the arguments have no %q", c.Path))
+	}
+	for _, w := range want {
+		if scalarKey(got) == scalarKey(w) {
+			return pass(fmt.Sprintf("%s = %v", c.Path, got))
+		}
+	}
+	return fail(fmt.Sprintf("%s = %v, want one of %v", c.Path, got, want))
 }
 
 func checkJSONEquals(c Check, s *Scenario, _ *Log, answer map[string]any) Verdict {

@@ -4,6 +4,7 @@ package fakedaemon
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"time"
 
@@ -11,11 +12,14 @@ import (
 
 	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
 	"github.com/reflexive-labs/leysdr/go/pkg/leyline"
+	"github.com/reflexive-labs/leysdr/go/pkg/units"
 )
 
 // Automations as the daemon keeps them (automation.proto), without the clock:
 // the fake checks a request, fills in the defaults and cancels, and never fires
-// one. The daemon's own tests cover the schedules and the wake.
+// one. A carrier automation says where its watch would go (radio), shared,
+// placed or waiting, as the daemon's allocator decides it, and nothing moves.
+// The daemon's own tests cover the schedules, the wake and the radio.
 
 const (
 	automationDefaultLastsMs = 24 * 3_600_000
@@ -81,8 +85,118 @@ func (s automationsSvc) CreateAutomation(ctx context.Context, req *leylinev1.Cre
 	case *leylinev1.Schedule_EveryMs:
 		a.NextFireAtNs = now + k.EveryMs*1_000_000
 	}
+	if c := req.GetWhen().GetCarrier(); c != nil {
+		if lerr := d.carrierFitsLocked(c); lerr != nil {
+			return nil, fail(ctx, lerr)
+		}
+		a.Radio = d.carrierRadioLocked(c, now)
+	}
 	d.automations[a.GetAutomationId()] = a
 	return proto.Clone(a).(*leylinev1.Automation), nil
+}
+
+// carrierFitsLocked is the daemon's refusal of a carrier range wider than any radio here can
+// watch in one capture: a monitor puts the band 10% of the span above the centre and analyses to
+// 45%, so 0.35 of the fastest rate. With no radio here nothing is refused.
+func (d *Daemon) carrierFitsLocked(c *leylinev1.CarrierTrigger) *leyline.Error {
+	var widest uint64
+	for _, dev := range d.devices {
+		if c.GetDeviceId() != "" && dev.GetDeviceId() != c.GetDeviceId() {
+			continue
+		}
+		for _, r := range dev.GetSampleRates() {
+			widest = max(widest, r)
+		}
+	}
+	if widest == 0 {
+		return nil
+	}
+	width := c.GetRange().GetMaxHz() - c.GetRange().GetMinHz()
+	if float64(width) <= 0.35*float64(widest) {
+		return nil
+	}
+	return errorf(leyline.CodeInvalidArgument, "when", fmt.Sprintf(
+		"band %.3f MHz wide is too wide to watch in one capture of %.1f MSPS; use ley scan, which sweeps",
+		float64(width)/1e6, float64(widest)/1e6))
+}
+
+// carrierRadioLocked is where a carrier automation's monitor goes, as the daemon's
+// allocateWatch decides it, without moving anything: a capture whose analysable window already
+// holds the range is shared; else a radio nobody is using is taken; else it waits, saying who is
+// using the radio. The fake never watches or fires.
+func (d *Daemon) carrierRadioLocked(c *leylinev1.CarrierTrigger, now int64) *leylinev1.AutomationRadio {
+	lo, hi := c.GetRange().GetMinHz(), c.GetRange().GetMaxHz()
+	band := units.FormatFrequency(lo) + " to " + units.FormatFrequency(hi)
+	r := &leylinev1.AutomationRadio{SinceNs: now, MonitorJobId: newID("job_")}
+	model := func(deviceID string) string {
+		if dev := d.devices[deviceID]; dev.GetModel() != "" {
+			return dev.GetModel()
+		}
+		return "the radio"
+	}
+	caps := make([]*capture, 0, len(d.captures))
+	for _, cp := range d.captures {
+		caps = append(caps, cp)
+	}
+	sort.Slice(caps, func(i, j int) bool { return caps[i].CaptureId < caps[j].CaptureId })
+	for _, cp := range caps {
+		if (c.GetDeviceId() != "" && cp.DeviceId != c.GetDeviceId()) || d.sweeping == cp.DeviceId || cp.SampleRate == 0 {
+			continue
+		}
+		if watchable(lo, hi, cp.CenterHz, cp.SampleRate) {
+			r.State, r.Detail, r.CaptureId = leylinev1.AutomationRadio_HOLDING, "watching "+band+" on "+model(cp.DeviceId), cp.CaptureId
+			return r
+		}
+	}
+	ids := make([]string, 0, len(d.devices))
+	for id := range d.devices {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	reason := "no radio here can tune " + band
+	for _, id := range ids {
+		if c.GetDeviceId() != "" && id != c.GetDeviceId() {
+			continue
+		}
+		who := d.listenerLocked(id)
+		if who == "" {
+			r.State, r.Detail = leylinev1.AutomationRadio_HOLDING, "watching "+band+" on "+model(id)
+			return r
+		}
+		reason = who
+	}
+	r.State, r.Detail = leylinev1.AutomationRadio_WAITING, "waiting for a radio: "+reason+"; tries again every 5 s"
+	return r
+}
+
+// listenerLocked is who is listening on the radio, in the daemon's words ("the app is listening
+// on 462.625 MHz"), or empty when nobody is.
+func (d *Daemon) listenerLocked(deviceID string) string {
+	for _, cp := range d.captures {
+		if cp.DeviceId != deviceID {
+			continue
+		}
+		for _, ch := range d.channels {
+			if ch.CaptureId != cp.CaptureId || ch.GetOwner().GetKind() == "job" {
+				continue
+			}
+			who := map[string]string{"app": "the app", "cli": "a terminal", "mcp": "an agent"}[ch.GetOwner().GetKind()]
+			if who == "" {
+				who = "another client"
+			}
+			return fmt.Sprintf("%s is listening on %s", who, units.FormatFrequency(uint64(int64(cp.CenterHz)+ch.OffsetHz)))
+		}
+	}
+	return ""
+}
+
+// watchable is the daemon's SessionCaptureAllocator.watchable: the whole range on one side of
+// the centre, off the DC hole (5% of the rate) and inside the analysed edge (45%).
+func watchable(lo, hi, centre, rate uint64) bool {
+	fs := float64(rate)
+	l, h := float64(lo)-float64(centre), float64(hi)-float64(centre)
+	near, far := 0.05*fs, 0.45*fs
+	return (l >= near && h <= far) || (h <= -near && l >= -far)
 }
 
 // KeepConversation registers an idle conversation under id, as the daemon keeps the one an
@@ -222,6 +336,7 @@ func (s automationsSvc) CancelAutomation(ctx context.Context, req *leylinev1.Aut
 		a.State = leylinev1.AutomationState_AUTOMATION_CANCELLED
 		a.NextFireAtNs = 0
 		a.PendingWake = nil
+		a.Radio = nil
 		a.Ended = &leylinev1.AutomationEnd{
 			Reason: leylinev1.AutomationEnd_CANCELLED, Message: "cancelled by " + ci.GetKind() + " " + ci.GetLabel(),
 			AtNs: time.Now().UnixNano(), By: ci,

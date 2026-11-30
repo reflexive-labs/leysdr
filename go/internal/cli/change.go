@@ -117,6 +117,14 @@ func whoChanged(ci *leylinev1.ClientInfo) string {
 	case "mcp":
 		return "an agent"
 	case "job":
+		// An automation acts as a job-kind client under its own id, labelled with its name in
+		// the daemon's quotes (AutomationRuntime.identity), and is named as the app names it.
+		if strings.HasPrefix(ci.ClientId, "auto_") {
+			if name := strings.Trim(ci.Label, `"`); name != "" {
+				return fmt.Sprintf("the automation %q", name)
+			}
+			return "an automation"
+		}
 		return "a job"
 	case "daemon":
 		return "the daemon"

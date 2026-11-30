@@ -60,7 +60,11 @@
 #
 #   {cmd: ley, args: [bookmarks, --json]} a ley command against the scene's daemon and bookmarks;
 #                                         expect_exit (default 0) and expect_stdout are checked,
-#                                         and the output goes to run/steps.log
+#                                         and the output goes to run/steps.log. ley and ley_bg
+#                                         run from the checkout's root, so a file argument is
+#                                         from there, not this directory (app/checks/x.json); an
+#                                         argument under app/checks is one of the scene's
+#                                         inputs, and a change to it selects the scene
 #   {cmd: ley_bg, id: T, args: [tune, 146.52]}
 #                                         a ley started in the background, its output in
 #                                         run/ley_bg-T.log; one still running when the scene ends

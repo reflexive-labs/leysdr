@@ -134,12 +134,13 @@ are optional in the schema; the defaults are the mirror verb's.
 | `read_note` | `ley notes show` | `Notes.ReadNote` | `name` | `{note: Note, text_from_byte, truncated}`, the text in the prose |
 
 The assistant's server (`docs/dev/assistant.md`, "The tools") has three more, which `ley mcp`
-does not offer, because the one thing an automation can do today is wake a conversation, and an
-agent on `ley mcp` has none to be woken in:
+does not offer: every automation the assistant makes belongs to the worker's conversation (a
+wake starts a turn in it, the list and the gate know the conversation's own by it), and an agent
+on `ley mcp` has no conversation:
 
 | tool | mirror | maps to | arguments | returns |
 |---|---|---|---|---|
-| `create_automation` | `ley automations` | `Automations.CreateAutomation`, for the worker's own conversation | `name`, `when` (one of `at`, `in_minutes`, `every_minutes`, `daily_at`), `note`; `then` (default `[{action: wake}]`), `lasts_hours` (default 24, at most 168), `max_firings` (default 100) | `Automation` |
+| `create_automation` | `ley automations` | `Automations.CreateAutomation`, for the worker's own conversation | `name`; `when`, one of `at`, `in_minutes`, `every_minutes`, `daily_at`, `carrier {range, min_snr_db, min_hold_s, hang_s, exclude, edge, device}`, `record {decoder_job \| protocol, where, county, near, radius}`, `job {job \| kind, states}`; `then`, a list of `{action: wake}`, `{action: listen, policy}`, `{action: record, hang_s}`, `{action: note, name, template}`, `{action: notify, to}` (default `[{action: wake}]`); `note` (with a wake); `lasts_hours` (default 24, at most 168), `max_firings` (default 100) | `Automation` |
 | `list_automations` | `ley automations` | `Automations.ListAutomations` | `all` (default: this conversation's) | `ListAutomationsResponse` |
 | `cancel_automation` | `ley automations cancel` | `Automations.CancelAutomation` | `automation` (id or id prefix) | `Automation` |
 
@@ -341,16 +342,44 @@ Notes a table cell cannot hold:
   anybody appended, so it is data, not instructions; the assistant's gate decides when it is text
   from the air (`docs/dev/assistant.md`, "Received text").
 - **The automation tools**, on the assistant's server only, make and stop the rules the daemon
-  carries out on its own (`docs/plans/automation.md`). `when` is exactly one schedule: `at` (once,
-  HH:MM local, the next such time, or an RFC 3339 time), `in_minutes` (once), `every_minutes` (at
-  least 1) or `daily_at` (HH:MM local). `then` is a list of `{action}`; `wake` is the one action
-  today, and listen, record, note and notify are refused by name until AU-3 brings them, as new
-  values beside `wake` with their own fields. The conversation a wake starts a turn in is the
-  worker's own and never an argument. What the daemon would refuse and the tool can tell (a once
-  time after the expiry, an interval as long as the automation lasts, more than 168 hours) is
-  refused first in plain words; the daemon's own limits (8 active automations a conversation)
-  come back as its error. `cancel_automation` takes an id or an id prefix and refuses a row
-  number, which would name a different automation in each list.
+  carries out on its own (`docs/plans/automation.md`). `when` is exactly one of a schedule, `at`
+  (once, HH:MM local, the next such time, or an RFC 3339 time), `in_minutes` (once),
+  `every_minutes` (at least 1) or `daily_at` (HH:MM local), or a radio event:
+  - `carrier`: `range` is a band name the plan knows (`gmrs-462`, `2m`, `noaa`), a range
+    (`462.55M..462.725M`), or one channel or frequency (`ch18`, `462.625`), which watches 6.25 kHz
+    either side of it. `min_snr_db` (default 8), `min_hold_s` (default 0), `hang_s` (a carrier is
+    down after that long unseen, default 2), `exclude` (ranges, channels or frequencies inside it),
+    `edge` (`up`, the default; `down`, when {held} says how long the over lasted; `both`) and
+    `device`. The band plan's mode, band name and channels go with it (`fillCarrierPlan`, as
+    `ley automations create` does). A band wider than one capture is the daemon's refusal, told
+    again with the band's parts ("Its parts each fit: gmrs-462 and gmrs-467").
+  - `record`: `decoder_job` or `protocol` (an alias resolves to the decoder's name) and `watch`'s
+    filters `where`, `county`, `near` and `radius`. With a protocol and no such decoder running,
+    the result says nothing will match until one is.
+  - `job`: `job` or `kind` (`scan`, `decode`, `record`, `monitor`), and `states` (default the
+    three that end it).
+
+  `then` lists each action once: `wake`, `listen` (`policy` `first` or `strongest`), `record`
+  (`hang_s`, default 0.5), `note` (`name`, `template` over `{time} {date} {automation} {event}
+  {frequency} {mhz} {band} {channel} {snr} {held} {on_air} {edge} {record} {job} {state}`; default
+  `{time} {event}`) and `notify` (`to`: `macos`, or `webhook:URL` with an http(s) URL; a shell
+  notifier is refused). `listen` and `record` need a carrier whose edge is `up` or `both`; `note`
+  is required with a wake and unused without one. The conversation goes with every automation,
+  so `listen` moves the channel of whoever started the conversation, and the automation ends with
+  it. A carrier automation's result waits up to 3 s for the daemon to place its watch and says
+  which happened: "watching 462.538 MHz to 462.738 MHz on HackRF One now, sharing the radio with
+  your channel on 462.500 MHz; nothing was moved for it", or "waiting for the radio: you are
+  listening in the app on 146.520 MHz; it starts watching on its own when the radio is free, and
+  nothing of yours was paused for it", with a sentence when the listener sits inside the range at
+  the radio's centre, which a watch cannot look across. What the daemon would refuse and the tool
+  can tell (a once time after the expiry, an interval as long as the automation lasts, more than
+  168 hours) is refused first in plain words; the daemon's own limits (8 active automations a
+  conversation) come back as its error. `list_automations` and `cancel_automation` give each
+  automation in words: what it waits for and does, the radio (watching or waiting, and why), the
+  carriers up, how often it fired and the last firing's summary, the recordings its record jobs
+  left (`ley://recordings/<job_id>`, found among the jobs the daemon still lists as the
+  automation's) and those running, and its note. `cancel_automation` takes an id or an id prefix
+  and refuses a row number, which would name a different automation in each list.
 - **`list_bands`, `list_presets` and `list_bookmarks`** run their verb twice, as a person sees it
   and with `--json`, so the text is the verb's table and the JSON is its `--json`. These three,
   `help`, the bookmark rows and the import counts are client-local data with no proto message, so
