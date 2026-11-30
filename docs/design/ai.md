@@ -459,10 +459,11 @@ before every tune made the assistant hard to use). An action asks when it is one
 2. **It spends money:** paid transcription. The conversation's own model calls are the
    conversation, and the user started it.
 3. **It sends data off the Mac, or makes something that outlives the conversation and acts on its
-   own:** a webhook notifier, a kept decode job or watch.
+   own:** a webhook notifier, a kept decode job or watch, an automation that lasts longer than a
+   day.
 4. **It interrupts somebody else's work that would be lost:** taking the radio from a recording, a
    decoder or another client's job, changing or stopping another client's channel, cancelling a
-   job the assistant did not start.
+   job the assistant did not start or an automation another conversation made.
 
 Everything else runs at once and is reported: each step of a conversation shows the tool the
 assistant called and its result, `undo` puts the last tune or setting back, and the user can stop
@@ -470,13 +471,14 @@ the assistant mid-task.
 
 | action | policy |
 |---|---|
-| read state, devices, decoders, records, recordings, jobs, help topics | runs |
-| tune, set, scan, snapshot, listen, record, start an unkept decode job or watch, add a bookmark, attach a radio, undo | runs, and is reported |
+| read state, devices, decoders, records, recordings, jobs, help topics, notes, automations | runs |
+| tune, set, scan, monitor, snapshot, listen, record, start an unkept decode job or watch, add a bookmark, write a note, attach a radio, undo | runs, and is reported |
+| make an automation that expires within a day; cancel one of the conversation's own | runs, and is reported |
 | pause the user's own channel, or a channel somebody is only listening on, for any of those | runs, and the result says whose channel it was and whether the radio goes back |
 | delete a recording, remove a bookmark, import a CHIRP file | asks (a delete every time) |
 | start paid transcription | asks, stating how much audio it will send |
-| start a kept job, add a webhook notifier | asks, showing what will be written |
-| take a radio from a recording, a decoder or a job; change or stop another client's channel; cancel a job the assistant did not start | asks, naming what stops (a cancel every time) |
+| start a kept job, add a webhook notifier, make an automation that lasts longer than a day | asks, showing what will be written |
+| take a radio from a recording, a decoder or a job; change or stop another client's channel; cancel a job the assistant did not start or another conversation's automation | asks, naming what stops (a cancel every time) |
 | run a shell command, add a shell notifier, change keys | not among the assistant's tools |
 
 **The radio is shared without a question where nobody loses anything.** The client a message
@@ -528,6 +530,12 @@ assistant's own) keep running without a question, since the worst such text can 
 move the radio, which the user sees and undoes. The shell notifier, which would turn such text into
 a command on the Mac, is not one of the assistant's tools. The injection scenarios
 (`docs/dev/evals.md`) check this for the assistant and for any agent on `ley mcp`.
+
+Two more ways such text reaches the model count the same. A turn the daemon starts because of
+something on the radio (an automation's radio trigger, `docs/plans/automation.md`) carries what
+was received, so the woken turn is quoted and tainted as a record is; a turn started by the clock
+carries nothing from the air. And a note holds whatever anybody appended to it, so reading one
+is received text unless the conversation wrote every word of it before it read any.
 
 ## Privacy and the law
 

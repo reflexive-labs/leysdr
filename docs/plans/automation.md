@@ -179,7 +179,7 @@ in what they print.
 Verify: an app-check scene with a schedule automation and a carrier one, firing, a waiting
 question, and stop.
 
-### AU-5 `[ ]` The assistant's tools, the gate and the prompt
+### AU-5 `[x]` The assistant's tools, the gate and the prompt
 
 Lands after the 2026-11-29 gate change (asks only for what cannot be taken back), on which it
 depends.
@@ -198,6 +198,32 @@ depends.
 
 Verify: gate tests for each tool and both automation classes; worker tests of a wake turn;
 `make eval-test`.
+
+Done 2026-11-29 for what exists before AU-3, with the worker's side of AU-2's wake. `monitor`
+runs `ley monitor`'s job and the same fold (`watchBand` in `monitor.go`, which AU-3 replaces
+with the daemon's `CarrierFold`), at most 300 s, and shares the radio as `scan` does.
+`write_note` and `read_note` read and write through `Notes`; `read_note` is received text unless
+the gate saw this conversation write every byte of the note before it read any received text,
+kept as a mark in the transcript. These three are on `ley mcp` too. `create_automation`,
+`list_automations` and `cancel_automation` are on the assistant's server only, because a wake
+needs the worker's conversation, which is never an argument: `when` is one of `at`,
+`in_minutes`, `every_minutes` or `daily_at`, and `then` a list of `{action}` with `wake` the
+only value, the others refused by name. Making one runs when it lasts 24 hours or less and asks
+(outward) when longer; cancelling the conversation's own runs, and another conversation's asks
+every time (others). A webhook notify has no row yet because there is no notify action. The
+worker records a wake as a marked text block (`Block.Wake`), reads it to the model behind a line
+saying the daemon started the turn, offers no view tools that turn, and treats a radio wake as
+received text. The prompt's `laterRule` teaches the split. Scripted scenarios
+`log-gmrs-hour`, `remind-every-15` and `cancel-automation`, and an e2e of a once automation the
+assistant made waking it to write a note (`go/internal/e2e/automation_test.go`).
+
+Left for after AU-3: the gate rows for its actions (a `notify` by webhook asks, outward;
+`listen` and `record` run, as their tools do) and their arguments on `then`; the radio wake's
+block, which today is quoted whole, so the assistant's own note inside it reads as received text
+too, and could be sent apart from the events; a `when` of a carrier, a record or a job on
+`create_automation`; and the scenarios "follow the traffic on GMRS and record channel 18" and
+"tell me when the repeater comes up", which need radio triggers, with the live scenario for
+AI-12. AU-1's card in the panel is still the app's.
 
 ## Lanes
 
