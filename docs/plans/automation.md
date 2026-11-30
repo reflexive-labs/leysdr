@@ -96,8 +96,8 @@ the plan did not name (so `ley notes show` and AU-5's `read_note` read through t
 `NOTE` in `Resources` for the list, `GetResource`, `ResolveLocalPath` and `DeleteResource`. A name
 is at most 64 characters before its extension and starts with a letter or a digit. `ley notes`
 also has `append` and `delete`, the mirrors of the two RPCs a person can call; the fake daemon
-keeps notes in memory. Still to do: the assistant's `write_note` and `read_note` (AU-5) and the
-panel's card with Open and Show in Finder (the app), with its app-check scene.
+keeps notes in memory. The assistant's `write_note` and `read_note` came with AU-5. Still to do:
+the panel's card with Open and Show in Finder (the app), with its app-check scene.
 
 ### AU-2 `[x]` The automation store, schedules and the wake
 
