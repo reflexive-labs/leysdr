@@ -39,24 +39,26 @@ func (s automationsSvc) CreateAutomation(ctx context.Context, req *leylinev1.Cre
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	conv := d.talk.convs[req.GetConversationId()]
-	if conv == nil {
-		return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetConversationId(),
-			"there is no conversation called "+req.GetConversationId()))
-	}
-	if st := conv.conv.GetState(); st == leylinev1.ConversationState_CONVERSATION_ENDED || st == leylinev1.ConversationState_CONVERSATION_FAILED {
-		return nil, fail(ctx, errorf(leyline.CodeFailedPrecondition, req.GetConversationId(),
-			req.GetConversationId()+" has ended; a wake needs a conversation that is going on"))
-	}
-	held := 0
-	for _, a := range d.automations {
-		if a.GetConversationId() == req.GetConversationId() && a.GetState() == leylinev1.AutomationState_AUTOMATION_ACTIVE {
-			held++
+	if req.GetConversationId() != "" {
+		conv := d.talk.convs[req.GetConversationId()]
+		if conv == nil {
+			return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetConversationId(),
+				"there is no conversation called "+req.GetConversationId()))
 		}
-	}
-	if held >= automationPerConv {
-		return nil, fail(ctx, errorf(leyline.CodeFailedPrecondition, req.GetConversationId(),
-			req.GetConversationId()+" already has 8 active automations, the most a conversation holds; cancel one first"))
+		if st := conv.conv.GetState(); st == leylinev1.ConversationState_CONVERSATION_ENDED || st == leylinev1.ConversationState_CONVERSATION_FAILED {
+			return nil, fail(ctx, errorf(leyline.CodeFailedPrecondition, req.GetConversationId(),
+				req.GetConversationId()+" has ended; an automation needs a conversation that is going on"))
+		}
+		held := 0
+		for _, a := range d.automations {
+			if a.GetConversationId() == req.GetConversationId() && a.GetState() == leylinev1.AutomationState_AUTOMATION_ACTIVE {
+				held++
+			}
+		}
+		if held >= automationPerConv {
+			return nil, fail(ctx, errorf(leyline.CodeFailedPrecondition, req.GetConversationId(),
+				req.GetConversationId()+" already has 8 active automations, the most a conversation holds; cancel one first"))
+		}
 	}
 	now := time.Now().UnixNano()
 	lasts := req.GetLastsMs()
@@ -92,10 +94,47 @@ func checkAutomation(req *leylinev1.CreateAutomationRequest) *leyline.Error {
 	if req.GetLastsMs() < 0 || req.GetLastsMs() > automationMaxLastsMs {
 		return invalid("lasts_ms", "an automation lasts at most 7 days")
 	}
-	sched := req.GetWhen().GetSchedule()
-	if sched == nil || sched.GetKind() == nil {
-		return invalid("when", "the daemon cannot carry out this when; it knows schedules")
+	carrier := false
+	switch w := req.GetWhen().GetKind().(type) {
+	case *leylinev1.AutomationTrigger_Carrier:
+		r := w.Carrier.GetRange()
+		if r == nil || r.GetMaxHz() <= r.GetMinHz() {
+			return invalid("when", "a carrier when needs a frequency range with max above min")
+		}
+		carrier = w.Carrier.GetEdge() != leylinev1.CarrierEdge_CARRIER_EDGE_DOWN
+	case *leylinev1.AutomationTrigger_Record, *leylinev1.AutomationTrigger_Job:
+	case *leylinev1.AutomationTrigger_Schedule:
+		if lerr := checkSchedule(w.Schedule); lerr != nil {
+			return lerr
+		}
+	default:
+		return invalid("when", "an automation needs a when: a schedule, a carrier, a record or a job")
 	}
+	if len(req.GetThen()) == 0 {
+		return invalid("then", "an automation needs something to do (then)")
+	}
+	wakes := false
+	for _, act := range req.GetThen() {
+		switch act.GetKind().(type) {
+		case *leylinev1.AutomationAction_Wake:
+			wakes = true
+		case *leylinev1.AutomationAction_Listen, *leylinev1.AutomationAction_Record:
+			if !carrier {
+				return invalid("then", "listen and record act on a carrier coming up, so they need a carrier when")
+			}
+		case *leylinev1.AutomationAction_Note, *leylinev1.AutomationAction_Notify:
+		default:
+			return invalid("then", "the daemon cannot carry out this action; it knows wake, listen, record, note and notify")
+		}
+	}
+	if wakes && req.GetConversationId() == "" {
+		return invalid("conversation_id", "a wake needs the conversation it starts a turn in (conversation_id)")
+	}
+	return nil
+}
+
+func checkSchedule(sched *leylinev1.Schedule) *leyline.Error {
+	invalid := func(target, msg string) *leyline.Error { return errorf(leyline.CodeInvalidArgument, target, msg) }
 	switch k := sched.GetKind().(type) {
 	case *leylinev1.Schedule_OnceAtNs:
 		if k.OnceAtNs <= time.Now().UnixNano() {
@@ -109,17 +148,8 @@ func checkAutomation(req *leylinev1.CreateAutomationRequest) *leyline.Error {
 		if k.DailyAtMinute >= 1440 {
 			return invalid("when", "daily_at_minute is minutes after midnight, 0 to 1439")
 		}
-	}
-	if len(req.GetThen()) == 0 {
-		return invalid("then", "an automation needs something to do (then)")
-	}
-	for _, act := range req.GetThen() {
-		if act.GetWake() == nil {
-			return invalid("then", "the daemon cannot carry out this action; it knows wake")
-		}
-	}
-	if req.GetConversationId() == "" {
-		return invalid("conversation_id", "a wake needs the conversation it starts a turn in (conversation_id)")
+	case nil:
+		return invalid("when", "the schedule says neither once_at_ns, every_ms nor daily_at_minute")
 	}
 	return nil
 }

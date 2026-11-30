@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
 	"github.com/reflexive-labs/leysdr/go/internal/ui"
+	"github.com/reflexive-labs/leysdr/go/pkg/bandplan"
 	"github.com/reflexive-labs/leysdr/go/pkg/leyline"
 )
 
@@ -27,6 +29,13 @@ func newAutomationsCommand(app *App) *cobra.Command {
 nobody connected, newest first: what each waits for, what it does, how often
 it has fired and when it fires next. The assistant makes them; a wake starts
 a turn in its conversation with the note it wrote for itself.
+
+An automation waits for the clock or for the radio: a carrier coming up or
+going down in a range, a decoded record, a job ending. One that waits for a
+carrier keeps a monitor on its range, and yields the radio when somebody
+tunes it elsewhere: STATE says "waiting for radio" until it can go back. It
+can listen to the carrier, record it, add a line to a note ('ley notes'),
+post a notification and wake the assistant.
 
 An automation is the daemon's, so it outlives the terminal or app that made
 it and a restart. Each one expires (after a day unless it was made to last
@@ -114,8 +123,11 @@ func newAutomationsCreateCommand(app *App) *cobra.Command {
 		Use:   "create <request.json | ->",
 		Short: "Make an automation from a CreateAutomationRequest in proto3 JSON",
 		Long: `create sends a CreateAutomationRequest, written as proto3 JSON in a file or
-on stdin (-), and prints the automation's id; --json prints the Automation.`,
-		Example: `  echo '{"name":"tick","conversationId":"conv_01J...","when":{"schedule":{"everyMs":"3600000"}},"then":[{"wake":{"note":"look"}}]}' | ley automations create -`,
+on stdin (-), and prints the automation's id; --json prints the Automation.
+A carrier when that leaves out its mode, band or channels gets them from the
+band plan, which the daemon does not keep.`,
+		Example: `  echo '{"name":"tick","conversationId":"conv_01J...","when":{"schedule":{"everyMs":"3600000"}},"then":[{"wake":{"note":"look"}}]}' | ley automations create -
+  echo '{"name":"follow","when":{"carrier":{"range":{"minHz":"462550000","maxHz":"462725000"},"minSnrDb":10}},"then":[{"listen":{}},{"record":{}}]}' | ley automations create -`,
 		Hidden:  true,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -133,6 +145,7 @@ on stdin (-), and prints the automation's id; --json prints the Automation.`,
 			if uerr := protojson.Unmarshal(raw, &req); uerr != nil {
 				return usageErrorf("the request is not a CreateAutomationRequest in proto3 JSON: %v", uerr)
 			}
+			fillCarrierPlan(&req)
 			ctx := cmd.Context()
 			c, err := app.dial(ctx)
 			if err != nil {
@@ -149,6 +162,37 @@ on stdin (-), and prints the automation's id; --json prints the Automation.`,
 			fmt.Fprintln(app.Stdout, made.GetAutomationId())
 			return nil
 		},
+	}
+}
+
+// fillCarrierPlan gives a carrier `when` what the band plan says about its range where the
+// request left it out: the mode listen and record use, the band's name and the plan channels a
+// note names a carrier by. The daemon keeps no band plan, so the client that makes the automation
+// reads its own.
+func fillCarrierPlan(req *leylinev1.CreateAutomationRequest) {
+	c := req.GetWhen().GetCarrier()
+	if c.GetRange() == nil {
+		return
+	}
+	lo, hi := c.GetRange().GetMinHz(), c.GetRange().GetMaxHz()
+	mid := lo + (hi-lo)/2
+	if c.Mode == leylinev1.DemodMode_DEMOD_MODE_UNSPECIFIED {
+		c.Mode, _ = bandplan.DefaultMode(mid)
+	}
+	if c.Band == "" {
+		if b := bandplan.BandFor(mid); b != nil {
+			c.Band = b.Name
+		}
+	}
+	if len(c.Channels) == 0 {
+		seen := map[uint64]bool{}
+		for _, p := range bandplan.Presets() {
+			if p.Hz >= lo && p.Hz <= hi && !seen[p.Hz] {
+				seen[p.Hz] = true
+				c.Channels = append(c.Channels, &leylinev1.PlanChannel{Name: p.Name, Hz: p.Hz})
+			}
+		}
+		slices.SortStableFunc(c.Channels, func(a, b *leylinev1.PlanChannel) int { return cmp.Compare(a.Hz, b.Hz) })
 	}
 }
 
@@ -204,6 +248,40 @@ func printAutomationTable(app *App, all []*leylinev1.Automation, wide bool, now 
 
 // automationWhen is the `when` as a person says it: "every 1 h", "daily at 08:30", "once at 15:04".
 func automationWhen(w *leylinev1.AutomationTrigger) string {
+	switch k := w.GetKind().(type) {
+	case *leylinev1.AutomationTrigger_Carrier:
+		return carrierWhen(k.Carrier)
+	case *leylinev1.AutomationTrigger_Record:
+		r := k.Record
+		from := "any decoder"
+		switch {
+		case r.GetJobId() != "":
+			from = r.GetJobId()
+		case r.GetProtocol() != "":
+			from = r.GetProtocol()
+		}
+		if len(r.GetPredicate().GetAll()) > 0 {
+			return "record from " + from + " matching"
+		}
+		return "record from " + from
+	case *leylinev1.AutomationTrigger_Job:
+		j := k.Job
+		which := "job"
+		switch {
+		case j.GetJobId() != "":
+			which = j.GetJobId()
+		case j.GetKind() != "":
+			which = j.GetKind() + " job"
+		}
+		states := []string{"ended"}
+		if len(j.GetStates()) > 0 {
+			states = states[:0]
+			for _, st := range j.GetStates() {
+				states = append(states, stateWord(st.String()))
+			}
+		}
+		return which + " " + strings.Join(states, " or ")
+	}
 	switch k := w.GetSchedule().GetKind().(type) {
 	case *leylinev1.Schedule_OnceAtNs:
 		return "once at " + clockOrDate(time.Unix(0, k.OnceAtNs), time.Now())
@@ -222,12 +300,54 @@ func automationWhen(w *leylinev1.AutomationTrigger) string {
 	return "-"
 }
 
+// carrierWhen is a carrier `when`: "carrier up in 462.55–462.725 MHz ≥10 dB".
+func carrierWhen(c *leylinev1.CarrierTrigger) string {
+	edge := "up"
+	switch c.GetEdge() {
+	case leylinev1.CarrierEdge_CARRIER_EDGE_DOWN:
+		edge = "down"
+	case leylinev1.CarrierEdge_CARRIER_EDGE_BOTH:
+		edge = "up or down"
+	}
+	snr := c.GetMinSnrDb()
+	if snr == 0 {
+		snr = 8
+	}
+	lo, hi := c.GetRange().GetMinHz(), c.GetRange().GetMaxHz()
+	// To 100 Hz, so GMRS's 12.5 kHz channels read as their own frequencies.
+	mhz := func(hz uint64) string {
+		return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.4f", float64(hz)/1e6), "0"), ".")
+	}
+	out := fmt.Sprintf("carrier %s in %s–%s MHz ≥%s dB", edge, mhz(lo), mhz(hi), trimZeros(snr))
+	if n := len(c.GetExclude()); n > 0 {
+		out += fmt.Sprintf(", %d left out", n)
+	}
+	return out
+}
+
 // automationThen is what it does, in the order the daemon does it.
 func automationThen(a *leylinev1.Automation) string {
 	var parts []string
 	for _, act := range a.GetThen() {
-		if act.GetWake() != nil {
+		switch k := act.GetKind().(type) {
+		case *leylinev1.AutomationAction_Wake:
 			parts = append(parts, "wake "+a.GetConversationId())
+		case *leylinev1.AutomationAction_Listen:
+			if k.Listen.GetPolicy() == leylinev1.ListenPolicy_LISTEN_STRONGEST {
+				parts = append(parts, "listen (strongest)")
+			} else {
+				parts = append(parts, "listen")
+			}
+		case *leylinev1.AutomationAction_Record:
+			parts = append(parts, "record")
+		case *leylinev1.AutomationAction_Note:
+			parts = append(parts, "note "+k.Note.GetName())
+		case *leylinev1.AutomationAction_Notify:
+			if k.Notify.GetWebhook() != "" {
+				parts = append(parts, "notify webhook")
+			} else {
+				parts = append(parts, "notify")
+			}
 		}
 	}
 	if len(parts) == 0 {
@@ -247,6 +367,9 @@ func automationStateCell(s ui.Style, a *leylinev1.Automation) string {
 	case leylinev1.AutomationState_AUTOMATION_ACTIVE:
 		if a.GetPendingWake() != nil {
 			return s.Warn("wake waiting")
+		}
+		if a.GetRadio().GetState() == leylinev1.AutomationRadio_WAITING {
+			return s.Warn("waiting for radio")
 		}
 		return s.Ok(word)
 	case leylinev1.AutomationState_AUTOMATION_COMPLETED, leylinev1.AutomationState_AUTOMATION_CANCELLED:
