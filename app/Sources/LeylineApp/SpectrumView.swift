@@ -156,11 +156,14 @@ struct SpectrumView: View {
             ctx.stroke(
                 rule, with: .color(Theme.borderStrong),
                 style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            // The rule is the zero of the left margin's scale, so its words sit there with the
+            // +10 and +30 and in their style, under the line: at the right edge they stood in
+            // the trace, a row above the window's bottom label.
             labels.append(
                 (
                     Text(verbatim: "floor \(dbLabel(rows.floorDB, unit: false))")
-                        .font(Theme.Font.valueSmall).foregroundStyle(Theme.inkFaint),
-                    CGPoint(x: size.width - 8, y: ruleY - 2), .bottomTrailing
+                        .font(Theme.Font.columnHead).foregroundStyle(Theme.inkFaintest),
+                    CGPoint(x: 6, y: ruleY + 2), .topLeading
                 ))
         }
 
