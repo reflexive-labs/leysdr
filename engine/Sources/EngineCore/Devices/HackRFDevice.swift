@@ -15,12 +15,19 @@ package struct HackRFProbe: Hashable, Sendable {
     package var model: String
     package var probed: Bool
     package var openError: Int32?
+    /// The libhackrf call `openError` came from: the open itself, or the board id read after it.
+    package var openErrorCall: String
 
-    package init(serial: String, model: String, probed: Bool = true, openError: Int32? = nil) {
+    package static let listOpenCall = "hackrf_device_list_open"
+    package static let boardIDReadCall = "hackrf_board_id_read"
+
+    package init(serial: String, model: String, probed: Bool = true, openError: Int32? = nil,
+                 openErrorCall: String = HackRFProbe.listOpenCall) {
         self.serial = serial
         self.model = model
         self.probed = probed
         self.openError = openError
+        self.openErrorCall = openErrorCall
     }
 }
 
@@ -76,6 +83,7 @@ final class SystemHackRFLibrary: HackRFLibrary, Sendable {
                 probe.probed = true
             } else {
                 probe.openError = boardRC
+                probe.openErrorCall = HackRFProbe.boardIDReadCall
             }
             _ = hackrf_close(opened)
             probes.append(probe)
@@ -249,7 +257,11 @@ package final class HackRFDevice: RadioDevice, @unchecked Sendable {
                 var opened: OpaquePointer?
                 let rc = library.open(serial: probe.serial, device: &opened)
                 guard rc == 0, let opened else {
-                    if rc == -1_000 { throw EngineError.deviceHeldByOtherProgram(_descriptor.id.string) }
+                    if rc == -1_000 {
+                        throw EngineError.deviceHeldByOtherProgram(
+                            _descriptor.id.string, radio: _descriptor.model,
+                            holder: USBHolder.lookup(serial: probe.serial, driver: Self.driverName))
+                    }
                     throw EngineError.deviceIO("hackrf_open_by_serial failed: \(library.errorName(rc)) (\(rc))",
                                                target: _descriptor.id.string)
                 }

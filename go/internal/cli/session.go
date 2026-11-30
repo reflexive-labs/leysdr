@@ -144,6 +144,38 @@ func heldExternally(d *leylinev1.DeviceDescriptor) bool {
 	return ok && f.GetFlag()
 }
 
+// deviceHolder is the process the daemon names as holding a held device
+// (held_by, held_by_pid; macOS only), and whether it names one.
+func deviceHolder(d *leylinev1.DeviceDescriptor) (name string, pid int64, ok bool) {
+	n, hasName := d.GetFeatures()["held_by"]
+	p, hasPID := d.GetFeatures()["held_by_pid"]
+	if !hasName || !hasPID || n.GetText() == "" {
+		return "", 0, false
+	}
+	return n.GetText(), p.GetInteger(), true
+}
+
+// heldWords is what goes in the parenthesis after a held device's state: the
+// holder's name ("SDR++", with ", pid 412" when withPID), "another leylined"
+// for a second daemon, "stale handle; restart the daemon" when the holder is
+// the daemon itself (daemonPID; 0 when unknown), and "other program" when the
+// daemon could not say who.
+func heldWords(d *leylinev1.DeviceDescriptor, daemonPID int64, withPID bool) string {
+	name, pid, ok := deviceHolder(d)
+	switch {
+	case !ok:
+		return "other program"
+	case daemonPID != 0 && pid == daemonPID:
+		return "stale handle; restart the daemon"
+	case name == "leylined":
+		name = "another leylined"
+	}
+	if withPID {
+		return fmt.Sprintf("%s, pid %d", name, pid)
+	}
+	return name
+}
+
 // friendlyError carries a plain-words message while keeping the daemon error
 // (and so its machine code) reachable through errors.As/Unwrap.
 type friendlyError struct {
@@ -181,6 +213,11 @@ func (s *verbSession) friendly(err error, input string, hz uint64) error {
 		return &friendlyError{msg: daemonMessage(err), cause: err}
 	case leyline.CodeDeviceBusy:
 		if s.device != nil && heldExternally(s.device) {
+			// When the daemon knows who holds the radio its message names them (or its own
+			// stale handle) and says what to do; the generic sentence is for when it cannot.
+			if _, _, named := deviceHolder(s.device); named && daemonMessage(err) != "" {
+				return &friendlyError{msg: daemonMessage(err) + "; or pick another radio with --device", cause: err}
+			}
 			return &friendlyError{msg: fmt.Sprintf("%s is held by another program (rtl_tcp, SDR++, GQRX?): quit it, or pick another radio with --device; check with: ley devices", s.device.Model), cause: err}
 		}
 		return &friendlyError{msg: "the radio is busy: another client holds it; ley state shows who, and ley tune reuses a capture when the frequency fits", cause: err}

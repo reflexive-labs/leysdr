@@ -62,10 +62,10 @@ func devicesFixture() []*leylinev1.DeviceDescriptor {
 // rendering, byte for byte.
 func TestScreensSurviveColourOff(t *testing.T) {
 	screens := map[string]func(*App){
-		"devices":      func(a *App) { printDeviceTable(a, devicesFixture(), false) },
-		"devices wide": func(a *App) { printDeviceTable(a, devicesFixture(), true) },
+		"devices":      func(a *App) { printDeviceTable(a, devicesFixture(), false, 0) },
+		"devices wide": func(a *App) { printDeviceTable(a, devicesFixture(), true, 0) },
 		"devices empty": func(a *App) {
-			printDeviceTable(a, nil, false)
+			printDeviceTable(a, nil, false, 0)
 		},
 		"presets": func(a *App) {
 			if err := printPresetTable(a, bandplan.Presets()); err != nil {
@@ -102,7 +102,7 @@ func TestScreensSurviveColourOff(t *testing.T) {
 // serials behind --wide with the full id still verbatim there.
 func TestDeviceTableLeadsWithTheAnswer(t *testing.T) {
 	app, buf := tableApp(ui.Style{Width: 160})
-	printDeviceTable(app, devicesFixture(), false)
+	printDeviceTable(app, devicesFixture(), false, 0)
 	out := buf.String()
 	if head := strings.Fields(out)[0]; head != "MODEL" {
 		t.Errorf("first column is %q, want MODEL:\n%s", head, out)
@@ -125,7 +125,7 @@ func TestDeviceTableLeadsWithTheAnswer(t *testing.T) {
 	}
 
 	app, buf = tableApp(ui.Style{Width: 80})
-	printDeviceTable(app, devicesFixture(), true)
+	printDeviceTable(app, devicesFixture(), true, 0)
 	wide := buf.String()
 	for _, want := range []string{"dev_01M224S5ZRDDEGKRWJSCTABBRB", "00000001", "rtlsdr", "TUNER 0–49.6 dB auto"} {
 		if !strings.Contains(wide, want) {
@@ -138,7 +138,7 @@ func TestDeviceTableLeadsWithTheAnswer(t *testing.T) {
 // than answering "is my radio visible?" with a bare header row.
 func TestDeviceTableEmptyBody(t *testing.T) {
 	app, buf := tableApp(ui.Style{Width: 80})
-	printDeviceTable(app, nil, false)
+	printDeviceTable(app, nil, false, 0)
 	if !strings.Contains(buf.String(), "(no radios found)") {
 		t.Errorf("empty devices table has no body row:\n%s", buf.String())
 	}
@@ -162,16 +162,16 @@ func TestDeviceStateInk(t *testing.T) {
 		{"disconnected", &leylinev1.DeviceDescriptor{State: leylinev1.DeviceState_DISCONNECTED}, "\x1b[31m"},
 		{"file at rest", &leylinev1.DeviceDescriptor{Driver: "file", State: leylinev1.DeviceState_DISCONNECTED}, "\x1b[2m"},
 	} {
-		got := deviceStateCell(s, tc.d)
+		got := deviceStateCell(s, tc.d, 0)
 		if !strings.HasPrefix(got, tc.want) {
 			t.Errorf("%s: %q does not start with %q", tc.name, got, tc.want)
 		}
-		if ui.Strip(got) != deviceStateString(tc.d) {
+		if ui.Strip(got) != deviceStateString(tc.d, 0) {
 			t.Errorf("%s: ink changed the word: %q", tc.name, got)
 		}
 	}
-	if !strings.Contains(deviceStateString(held), "IN_USE (other program)") {
-		t.Errorf("a device another program holds must say so in words: %q", deviceStateString(held))
+	if !strings.Contains(deviceStateString(held, 0), "IN_USE (other program)") {
+		t.Errorf("a device another program holds must say so in words: %q", deviceStateString(held, 0))
 	}
 }
 

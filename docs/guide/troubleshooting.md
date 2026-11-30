@@ -46,15 +46,26 @@ no button.
   are searched automatically; a nonstandard install can be selected with
   `LEYLINE_RTLSDR_LIBRARY=/path/to/librtlsdr.dylib` or
   `LEYLINE_HACKRF_LIBRARY=/path/to/libhackrf.dylib` in the daemon's environment.
-- Nothing else has it open. `DEVICE_BUSY: another program has the device`, or a row showing the
-  dongle `IN_USE` with a `0..0dB` gain column while nothing of yours is tuned, means another process
-  (SDR++, GQRX, `rtl_tcp`) holds it. Quit that program; the daemon re-checks with a backoff of up to
-  60 s (the `usb_claim_interface error` lines in the daemon log are librtlsdr reporting each check),
-  or tune: a capture that opens the dongle clears the flag at once. The app's device menu names
-  the program ("SDR++ is using the HackRF Pro") when the daemon can tell. One that reads "The
-  engine lost its hold on" the radio means the daemon itself kept a stale handle on it: the menu's
-  Restart engine button, or unplugging the radio and plugging it back in, clears it. "A second
-  Leyline engine (pid N)" means two daemons are running; quit that `leylined` in Activity Monitor.
+- Nothing else has it open. A row reading `IN_USE (other program)` with a `0..0dB` gain column
+  while nothing of yours is tuned, or `DEVICE_BUSY: another program has the <radio>`, means another
+  process (SDR++, GQRX, `rtl_tcp`) holds it. On macOS the daemon can usually name it:
+  `ley devices` reads `IN_USE (SDR++)`, `ley state` reads `in use (SDR++, pid 412)`, and a tune
+  says `SDR++ (pid 412) has the HackRF Pro; quit it and retry`. Quit that program; the daemon
+  re-checks with a backoff of up to 60 s (the `usb_claim_interface error` lines in the daemon log
+  are librtlsdr reporting each check), or tune: a capture that opens the dongle clears the flag at
+  once.
+- `a second leylined (pid 2289) has the <radio>` (`IN_USE (another leylined)`) means two daemons
+  are running, each on its own socket: a second daemon on the same socket refuses to start, with
+  `another leylined (pid N) is serving <socket>`. Stop the one you did not mean to run
+  (`kill 2289`) and retry.
+- `IN_USE (stale handle; restart the daemon)`, or `the daemon is holding a stale handle on the
+  <radio>`, means the daemon's own failed claim on the radio was never let go, and nothing can open
+  it until the daemon restarts (`ley daemon stop && ley daemon start`) or the radio is unplugged
+  and plugged back in.
+- In the app, the device menu says the same things in its own words: "SDR++ is using the HackRF
+  Pro" names the program; "The engine lost its hold on" the radio is the stale handle, cleared by
+  the menu's Restart engine button or by unplugging the radio and plugging it back in; "A second
+  Leyline engine (pid N)" is the second daemon, which you can quit in Activity Monitor.
 - `NOT_ANSWERING` means the radio is still plugged in but failed to answer three times running:
   its USB descriptors read empty, its opens failed, or its stream stopped and would not restart.
   The daemon stops opening it, because each open can make the driver reset it, and a dongle being

@@ -417,7 +417,14 @@ is once per process, so installing or replacing a library requires a daemon rest
   fails is held by another program (rtl_tcp, SDR++, GQRX): the registry reports it `IN_USE` with
   feature `held_externally`, logs it once, and re-probes on a doubling backoff (2 s up to 60 s)
   rather than every poll, because each failed `rtlsdr_open` makes librtlsdr print its
-  `usb_claim_interface` complaint to stderr. A successful re-probe (or one of our own captures
+  `usb_claim_interface` complaint to stderr. On macOS each failed open also asks the IORegistry
+  who holds the interface (`USBHolder.lookup`: the `IOUserClientCreator` of an
+  `AppleUSBHostInterfaceUserClient` under the device's `IOUSBHostInterface`; clients on the device
+  itself are only listers, such as browsers) and publishes it as `held_by` and `held_by_pid`, which
+  the `DEVICE_BUSY` message names too. Another process is preferred over the daemon's own pid; the
+  own pid alone is a stale handle (libusb on darwin keeps the plugin of a claim that failed, and
+  every later open fails with -1000), logged once as a warning: the radio stays `IN_USE` until the
+  daemon restarts or the radio is replugged. A successful re-probe (or one of our own captures
   opening it) flips it back to `AVAILABLE` with the real tuner and gain table, and logs that the
   dongle "is available again". The poll cannot tell a dongle has been let go without trying to
   open it, so a capture often gets there first: `RTLSDRDevice.open` reads the tuner type and gain
@@ -1079,8 +1086,8 @@ and neither a radio someone else is using nor a provider account at its limit ma
 | `INVALID_ARGUMENT` | `INVALID_ARGUMENT` | an argument the caller can fix, where no code above fits |
 | `INTERNAL` | `INTERNAL` | a fault the caller did not cause and cannot act on |
 
-`SOCKET_IN_USE` is daemon-local: `leylined` refuses to start when another one is listening, so no
-client ever receives it and it is not in the registries.
+`SOCKET_IN_USE` is daemon-local: `leylined` refuses to start when another one holds the socket's
+lock or is listening on it, so no client ever receives it and it is not in the registries.
 
 ### Telemetry service
 
@@ -1620,8 +1627,12 @@ resolved values in `PersistenceParams` on the stream descriptor.
 ### Daemon lifecycle
 
 - Socket: `~/Library/Application Support/Leyline/leyline.sock` on macOS; `$XDG_RUNTIME_DIR/leyline.sock`
-  or `/tmp/leyline-<uid>.sock` elsewhere. `--socket` overrides. A stale socket file (no listener) is
-  removed at startup; a live one aborts with a clear error.
+  or `/tmp/leyline-<uid>.sock` elsewhere. `--socket` overrides. Before anything else the daemon takes
+  an exclusive `flock` on `<socket>.lock` and holds it until it exits; a second daemon on the same
+  socket finds it held and exits 2 with `SOCKET_IN_USE`, naming the holder's pid, which the lock
+  file carries. The connect() probe alone let two daemons started in the same second both pass it
+  and both open one radio. A stale socket file (no listener) is then removed; a live one aborts with
+  a clear error.
 - Pidfile next to the socket (`leylined.pid` by default; `ley daemon start` passes `--pidfile` named
   after the socket, `leyline.pid` / `/tmp/leyline-<uid>.pid`, so two sockets in one directory never
   share it). `SIGTERM`/`SIGINT` → graceful stop (captures stopped, devices closed, socket unlinked).

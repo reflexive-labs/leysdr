@@ -128,7 +128,7 @@ func runDevices(cmd *cobra.Command, app *App, watch, wide bool) error {
 			return err
 		}
 	} else {
-		printDeviceTable(app, resp.Devices, wide)
+		printDeviceTable(app, resp.Devices, wide, heldDaemonPID(ctx, c, resp.Devices))
 		if len(resp.Devices) == 0 && app.IsTTY() {
 			fmt.Fprintln(app.Stdout, noDeviceChecklist)
 		}
@@ -167,8 +167,9 @@ func runDevices(cmd *cobra.Command, app *App, watch, wide bool) error {
 // printDeviceTable renders the devices table. It shows whether each radio is
 // usable now and, if not, why, so MODEL comes first and STATE second; ids and
 // serials are the columns read least, so they move behind --wide, where the
-// full id stays verbatim for `ley devices detach`.
-func printDeviceTable(app *App, devices []*leylinev1.DeviceDescriptor, wide bool) {
+// full id stays verbatim for `ley devices detach`. daemonPID tells the
+// daemon's own stale handle on a radio from another holder; 0 when unknown.
+func printDeviceTable(app *App, devices []*leylinev1.DeviceDescriptor, wide bool, daemonPID int64) {
 	s := tableStyle(app)
 	cols := []column{
 		// MODEL is the key column, so it shrinks only enough to fit a very
@@ -189,7 +190,7 @@ func printDeviceTable(app *App, devices []*leylinev1.DeviceDescriptor, wide bool
 	for _, d := range devices {
 		cells := []string{
 			d.Model,
-			deviceStateCell(s, d),
+			deviceStateCell(s, d, daemonPID),
 			absentIfEmpty(s, rangesPhrase(d.TuningRanges)),
 			ratesString(d.SampleRates),
 			gainsString(d.GainElements),
@@ -231,8 +232,8 @@ func printDeviceTable(app *App, devices []*leylinev1.DeviceDescriptor, wide bool
 // deviceStateCell is the STATE word inked by meaning: green available, yellow
 // in use, red disconnected. The word carries the meaning; the colour only
 // highlights it.
-func deviceStateCell(s ui.Style, d *leylinev1.DeviceDescriptor) string {
-	text := deviceStateString(d)
+func deviceStateCell(s ui.Style, d *leylinev1.DeviceDescriptor, daemonPID int64) string {
+	text := deviceStateString(d, daemonPID)
 	switch {
 	// A playback file is never plugged in, so DISCONNECTED is its normal
 	// state, not a fault: it keeps the word but not the red ink.
@@ -258,15 +259,33 @@ func absentIfEmpty(s ui.Style, text string) string {
 	return text
 }
 
-// deviceStateString renders the STATE column: the bare enum name, with
-// "(other program)" appended when the daemon flags the device held_externally
-// so an IN_USE row is not mistaken for one of our own captures.
-func deviceStateString(d *leylinev1.DeviceDescriptor) string {
+// deviceStateString renders the STATE column: the bare enum name, with the
+// holder appended when the daemon flags the device held_externally ("IN_USE
+// (SDR++)", or "(other program)" when it cannot say who) so an IN_USE row is
+// not mistaken for one of our own captures (heldWords).
+func deviceStateString(d *leylinev1.DeviceDescriptor, daemonPID int64) string {
 	s := enumName(d.State.String())
 	if heldExternally(d) {
-		s += " (other program)"
+		s += " (" + heldWords(d, daemonPID, false) + ")"
 	}
 	return s
+}
+
+// heldDaemonPID is the daemon's pid when a listed radio names its holder, so
+// the table can tell the daemon's own stale handle from another program; 0
+// otherwise, and when the state cannot be read. ListDevices does not carry it,
+// so the state is asked only when it matters.
+func heldDaemonPID(ctx context.Context, c *leyline.Client, devices []*leylinev1.DeviceDescriptor) int64 {
+	for _, d := range devices {
+		if _, _, ok := deviceHolder(d); ok && heldExternally(d) {
+			st, err := c.Control.GetState(ctx, &leylinev1.GetStateRequest{})
+			if err != nil {
+				return 0
+			}
+			return st.GetDaemon().GetPid()
+		}
+	}
+	return 0
 }
 
 // newDevicesAttachCommand adds a radio the daemon cannot find by itself. The kind is a word

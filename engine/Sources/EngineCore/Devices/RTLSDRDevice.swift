@@ -375,7 +375,9 @@ package final class RTLSDRDevice: RadioDevice, @unchecked Sendable {
                     if RTLSDRDevice.isClaimFailure(rc) {
                         // libusb ACCESS/BUSY: the interface belongs to another process (rtl_tcp,
                         // SDR++, GQRX). The registry marks the dongle held on this error.
-                        throw EngineError.deviceHeldByOtherProgram(_descriptor.id.string)
+                        throw EngineError.deviceHeldByOtherProgram(
+                            _descriptor.id.string, radio: _descriptor.model,
+                            holder: USBHolder.lookup(serial: _descriptor.serial, driver: _descriptor.driver))
                     }
                     throw EngineError.deviceIO("rtlsdr_open failed: \(rc)", target: _descriptor.id.string)
                 }

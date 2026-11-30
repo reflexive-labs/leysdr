@@ -22,6 +22,15 @@ What changed for someone using Leyline, newest first. Each released version has 
   same sentence.
 - **The app starts a source build's engine.** With `ley daemon install`'s job on disk, "The engine
   is not running" has a Start engine button instead of telling you to type `ley daemon start`.
+- **A radio another program has says which program.** On macOS `ley devices` reads
+  `IN_USE (SDR++)` instead of `IN_USE (other program)`, `ley state` adds the pid, and a tune that
+  cannot open the radio says "SDR++ (pid 412) has the HackRF Pro; quit it and retry". When the
+  daemon's own failed claim is what holds it, it says so: "the daemon is holding a stale handle on
+  the HackRF Pro; restart the daemon or replug the radio".
+- **Fixed: two daemons could start on one socket.** Two `leylined` started in the same second both
+  served, both probed a radio plugged in later, and the loser's failed claim left the radio
+  unopenable until a restart, reported as "another program has the device". A second daemon on a
+  socket now refuses to start: "another leylined (pid 2273) is serving <socket>".
 
 ## 0.3.2 (2026-11-12)
 

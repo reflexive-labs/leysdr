@@ -94,7 +94,8 @@ extension SessionStore {
                 } else if e.code == EngineError.Code.deviceIO, desc.features["held_externally"] == .flag(true) {
                     // The registry already knows another program has this dongle; report that
                     // instead of surfacing librtlsdr's claim failure.
-                    throw EngineError.deviceHeldByOtherProgram(deviceID.string)
+                    throw EngineError.deviceHeldByOtherProgram(deviceID.string, radio: desc.model,
+                                                                 holder: USBHolder(features: desc.features))
                 } else if e.code == EngineError.Code.deviceIO {
                     // It got past the claim and failed anyway: a radio not answering. Counted, so a
                     // client or a job asking again and again does not open it for ever.
