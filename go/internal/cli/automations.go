@@ -128,8 +128,8 @@ A carrier when that leaves out its mode, band or channels gets them from the
 band plan, which the daemon does not keep.`,
 		Example: `  echo '{"name":"tick","conversationId":"conv_01J...","when":{"schedule":{"everyMs":"3600000"}},"then":[{"wake":{"note":"look"}}]}' | ley automations create -
   echo '{"name":"follow","when":{"carrier":{"range":{"minHz":"462550000","maxHz":"462725000"},"minSnrDb":10}},"then":[{"listen":{}},{"record":{}}]}' | ley automations create -`,
-		Hidden:  true,
-		Args:    cobra.ExactArgs(1),
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var raw []byte
 			var err error

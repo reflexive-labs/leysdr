@@ -193,8 +193,10 @@ func TestAutomationRadioWords(t *testing.T) {
 	if got := automationThen(a); got != "listen (strongest), notify webhook, wake conv_1" {
 		t.Errorf("automationThen = %q", got)
 	}
-	waiting := &leylinev1.Automation{State: leylinev1.AutomationState_AUTOMATION_ACTIVE,
-		Radio: &leylinev1.AutomationRadio{State: leylinev1.AutomationRadio_WAITING}}
+	waiting := &leylinev1.Automation{
+		State: leylinev1.AutomationState_AUTOMATION_ACTIVE,
+		Radio: &leylinev1.AutomationRadio{State: leylinev1.AutomationRadio_WAITING},
+	}
 	if got := automationStateCell(ui.Style{}, waiting); got != "waiting for radio" {
 		t.Errorf("a carrier automation waiting for the radio says so: %q", got)
 	}

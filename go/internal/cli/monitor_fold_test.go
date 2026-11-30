@@ -30,8 +30,8 @@ type foldLine struct {
 }
 
 type foldExpected struct {
-	MinSNRDb float64          `json:"min_snr_db"`
-	SkirtDb  float64          `json:"skirt_db"`
+	MinSNRDb float64           `json:"min_snr_db"`
+	SkirtDb  float64           `json:"skirt_db"`
 	Carriers []foldExpectedRow `json:"carriers"`
 }
 
