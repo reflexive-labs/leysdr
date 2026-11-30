@@ -4888,10 +4888,27 @@ final class AppSession {
     // MARK: Automations (docs/plans/automation.md, AU-4)
 
     /// The Radio sidebar's automation rows at `now`: the active ones, then those that ended a
-    /// few minutes ago (`AutomationRow.rows`).
+    /// few minutes ago (`AutomationRow.rows`), with the jobs, the Library's listing and the
+    /// decoders' titles their lines and recordings read.
     func automationRows(now: Date) -> [AutomationRow] {
-        AutomationRow.rows(
-            state.automations, conversations: state.conversations, now: daemonNow(now))
+        var titles: [String: String] = [:]
+        for m in decoders.manifests ?? [] { titles[m.name] = DecoderPages.title(m) }
+        let context = AutomationContext(
+            jobs: state.jobs, listedRecordings: Set(recordings.map(\.jobID)),
+            decoderTitles: titles)
+        return AutomationRow.rows(
+            state.automations, conversations: state.conversations, now: daemonNow(now),
+            context: context)
+    }
+
+    /// A row's recordings control: the Library on the newest recording the automation made.
+    func openNewestRecording(of row: AutomationRow) {
+        guard let newest = row.recordings.first else { return }
+        if selectRecording(id: newest, part: nil) {
+            log("automation", "\(row.id): opened its recording \(newest) in the Library")
+        } else {
+            log("automation", "\(row.id): recording \(newest) is not listed")
+        }
     }
 
     /// A row's stop: `CancelAutomation`, as `ley automations cancel` sends it. The row changes

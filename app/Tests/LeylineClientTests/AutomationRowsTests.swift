@@ -231,4 +231,295 @@ final class AutomationRowsTests: XCTestCase {
     func testANamelessOneIsNamedByItsID() {
         XCTAssertEqual(row(automation(name: "")).name, "auto_1")
     }
+
+    // MARK: Radio triggers and actions
+
+    func carrier(
+        band: String = "GMRS 462 MHz", channels: [(String, UInt64)] = [],
+        edge: Leyline_V1_CarrierEdge = .unspecified
+    ) -> Leyline_V1_AutomationTrigger {
+        var t = Leyline_V1_AutomationTrigger()
+        t.carrier.range.minHz = 462_550_000
+        t.carrier.range.maxHz = 462_725_000
+        t.carrier.minSnrDb = 10
+        t.carrier.band = band
+        t.carrier.edge = edge
+        t.carrier.channels = channels.map { n, hz in
+            .with {
+                $0.name = n
+                $0.hz = hz
+            }
+        }
+        return t
+    }
+
+    func words(_ t: Leyline_V1_AutomationTrigger, context: AutomationContext = .init()) -> String {
+        AutomationRow.whenWords(t, now: Self.now, calendar: Self.calendar, context: context)
+    }
+
+    static let listen = Leyline_V1_AutomationAction.with { $0.listen = .init() }
+    static let record = Leyline_V1_AutomationAction.with { $0.record = .init() }
+    static let note = Leyline_V1_AutomationAction.with { $0.note.name = "gmrs-log.md" }
+    static let notify = Leyline_V1_AutomationAction.with { $0.notify.macosNotification = true }
+    static let webhook = Leyline_V1_AutomationAction.with {
+        $0.notify.webhook = "https://example.invalid/hook"
+    }
+    static let wake = Leyline_V1_AutomationAction.with { $0.wake = .init() }
+
+    func testACarrierIsNamedByItsChannelElseItsBandElseItsRange() {
+        XCTAssertEqual(words(carrier()), "A carrier in GMRS 462 MHz")
+        XCTAssertEqual(
+            words(carrier(channels: [("ch18", 462_625_000)])), "A carrier on channel 18",
+            "one plan channel is the narrowest name")
+        XCTAssertEqual(
+            words(carrier(channels: [("ch1", 462_562_500), ("ch2", 462_587_500)])),
+            "A carrier in GMRS 462 MHz")
+        XCTAssertEqual(words(carrier(band: "")), "A carrier in 462.550–462.725 MHz")
+        var one = carrier(band: "")
+        one.carrier.range.maxHz = one.carrier.range.minHz
+        XCTAssertEqual(words(one), "A carrier on 462.550 MHz")
+        XCTAssertEqual(words(carrier(edge: .down)), "A carrier going down in GMRS 462 MHz")
+        XCTAssertEqual(words(carrier(edge: .both)), "A carrier up or down in GMRS 462 MHz")
+        XCTAssertEqual(
+            words(carrier(channels: [("wx3", 162_475_000)])), "A carrier on wx3",
+            "another plan's channel keeps the band table's name")
+    }
+
+    func testARecordIsNamedByItsDecoder() {
+        var t = Leyline_V1_AutomationTrigger()
+        t.record.protocol = "aprs"
+        XCTAssertEqual(words(t), "An APRS record")
+        XCTAssertEqual(
+            words(t, context: .init(decoderTitles: ["aprs": "APRS"])), "An APRS record")
+        t.record.predicate.all = [.init()]
+        XCTAssertEqual(words(t), "An APRS record that matches")
+        t.record.protocol = "pocsag"
+        XCTAssertEqual(words(t), "A POCSAG record that matches")
+        var byJob = Leyline_V1_AutomationTrigger()
+        byJob.record.jobID = "job_9"
+        XCTAssertEqual(words(byJob), "A decoded record", "a job the mirror does not hold")
+        let job = Leyline_V1_Job.with {
+            $0.jobID = "job_9"
+            $0.decode.decoder = "ais"
+        }
+        XCTAssertEqual(words(byJob, context: .init(jobs: [job])), "An AIS record")
+    }
+
+    func testAJobIsNamedByItsKindAndTheStatesItWaitsFor() {
+        var t = Leyline_V1_AutomationTrigger()
+        t.job = .init()
+        XCTAssertEqual(words(t), "A job ending")
+        t.job.kind = "scan"
+        XCTAssertEqual(words(t), "A scan ending")
+        t.job.kind = "record"
+        t.job.states = [.failed]
+        XCTAssertEqual(words(t), "A recording failing")
+        t.job.states = [.completed, .cancelled, .failed]
+        XCTAssertEqual(words(t), "A recording ending")
+        t.job.states = [.running, .completed]
+        XCTAssertEqual(words(t), "A recording starting or finishing")
+        var one = Leyline_V1_AutomationTrigger()
+        one.job.jobID = "job_7"
+        one.job.states = [.completed]
+        XCTAssertEqual(words(one), "One job finishing")
+        let job = Leyline_V1_Job.with {
+            $0.jobID = "job_7"
+            $0.decode = .init()
+        }
+        XCTAssertEqual(words(one, context: .init(jobs: [job])), "One decoder finishing")
+    }
+
+    func testEveryTriggerKindHasItsSymbol() {
+        var record = Leyline_V1_AutomationTrigger()
+        record.record = .init()
+        var job = Leyline_V1_AutomationTrigger()
+        job.job = .init()
+        XCTAssertEqual(AutomationRow.symbol(carrier()), "dot.radiowaves.left.and.right")
+        XCTAssertEqual(AutomationRow.symbol(record), "text.bubble")
+        XCTAssertEqual(AutomationRow.symbol(job), "flag.checkered")
+    }
+
+    func testEveryActionKindHasItsWordsAndALongListFolds() {
+        XCTAssertEqual(AutomationRow.thenWords([Self.listen, Self.record]), "listens and records")
+        XCTAssertEqual(AutomationRow.thenWords([Self.notify]), "notifies you")
+        XCTAssertEqual(AutomationRow.thenWords([Self.webhook]), "calls a webhook")
+        XCTAssertEqual(AutomationRow.thenWords([Self.note]), "adds to gmrs-log.md")
+        XCTAssertEqual(
+            AutomationRow.thenWords([.with { $0.note = .init() }]), "adds to a note")
+        XCTAssertEqual(
+            AutomationRow.thenWords([Self.listen, Self.record, Self.note]),
+            "listens, records and adds to gmrs-log.md", "three still fit")
+        XCTAssertEqual(
+            AutomationRow.thenWords([Self.listen, Self.record, Self.note, Self.wake]),
+            "listens, records and 2 more")
+        XCTAssertEqual(
+            AutomationRow.thenWords([
+                Self.listen, Self.record, Self.note, Self.notify, Self.wake,
+            ]),
+            "listens, records and 3 more")
+    }
+
+    func testTheLineReadsAsTheExamples() {
+        func line(_ t: Leyline_V1_AutomationTrigger, _ then: [Leyline_V1_AutomationAction])
+            -> String
+        {
+            var a = automation(every: nil)
+            a.when = t
+            a.then = then
+            return row(a).line
+        }
+        XCTAssertEqual(
+            line(carrier(band: "GMRS"), [Self.listen, Self.record]),
+            "A carrier in GMRS · listens and records")
+        XCTAssertEqual(
+            line(carrier(channels: [("ch18", 462_625_000)]), [Self.notify]),
+            "A carrier on channel 18 · notifies you")
+        var aprs = Leyline_V1_AutomationTrigger()
+        aprs.record.protocol = "aprs"
+        aprs.record.predicate.all = [.init()]
+        XCTAssertEqual(
+            line(aprs, [Self.note]), "An APRS record that matches · adds to gmrs-log.md")
+        var job = Leyline_V1_AutomationTrigger()
+        job.job = .init()
+        XCTAssertEqual(line(job, [Self.wake]), "A job ending · wakes the assistant")
+    }
+
+    func testACarrierAutomationsTooltipSaysWhatACarrierMustClearAndTheRadio() {
+        var a = automation(every: nil)
+        a.when = carrier()
+        a.when.carrier.exclude = [.init(), .init()]
+        a.then = [Self.listen]
+        a.radio.state = .holding
+        a.radio.detail = "watching 462.550 to 462.725 MHz on NESDR SMArt v5"
+        XCTAssertEqual(
+            row(a).detail,
+            "A carrier in GMRS 462 MHz · listens. In 462.550–462.725 MHz, at least 10 dB over"
+                + " the floor, 2 ranges left out. At most 100 firings. Watching 462.550 to"
+                + " 462.725 MHz on NESDR SMArt v5.")
+    }
+
+    // MARK: The radio on the row
+
+    func radioAutomation(_ build: (inout Leyline_V1_AutomationRadio) -> Void)
+        -> Leyline_V1_Automation
+    {
+        var a = automation(every: nil)
+        a.conversationID = ""
+        a.when = carrier(channels: [("ch18", 462_625_000), ("ch19", 462_650_000)])
+        a.then = [Self.listen, Self.record]
+        a.radio.state = .holding
+        build(&a.radio)
+        return a
+    }
+
+    func up(_ hz: UInt64, channel: String = "", snr: Double = 20) -> Leyline_V1_AutomationCarrier {
+        .with {
+            $0.centerHz = hz
+            $0.channel = channel
+            $0.peakSnrDb = snr
+        }
+    }
+
+    func testHoldingWithNothingUpIsWatchingWithItsCounts() {
+        let r = row(radioAutomation { _ in })
+        XCTAssertEqual(r.status, .watching)
+        XCTAssertEqual(r.statusWords, "watching · not fired yet")
+        XCTAssertEqual(r.radioWord, "watching")
+        XCTAssertNil(r.carrier)
+    }
+
+    func testACarrierUpSaysWhatItIsOnByChannelElseFrequency() {
+        var r = row(radioAutomation { $0.carriers = [up(462_625_000, channel: "ch18")] })
+        XCTAssertEqual(r.statusWords, "carrier on channel 18")
+        XCTAssertEqual(r.carrier, "channel 18")
+        XCTAssertEqual(r.radioWord, "live")
+        XCTAssertFalse(r.isRecording)
+        r = row(radioAutomation { $0.carriers = [up(462_637_000)] })
+        XCTAssertEqual(r.statusWords, "carrier on 462.637 MHz")
+        r = row(
+            radioAutomation {
+                $0.carriers = [
+                    up(462_625_000, channel: "ch18", snr: 12),
+                    up(462_650_000, channel: "ch19", snr: 30), up(462_700_000, snr: 9),
+                ]
+            })
+        XCTAssertEqual(r.statusWords, "carrier on channel 19 +2", "the strongest, and a count")
+    }
+
+    func testListeningAndRecordingSayWhatTheyAreOn() {
+        var r = row(
+            radioAutomation {
+                $0.carriers = [
+                    up(462_625_000, channel: "ch18", snr: 12),
+                    up(462_650_000, channel: "ch19", snr: 30),
+                ]
+                $0.listenHz = 462_625_000
+            })
+        XCTAssertEqual(
+            r.statusWords, "listening on channel 18 +1", "the one listen holds, not the strongest")
+        r = row(
+            radioAutomation {
+                $0.carriers = [up(462_625_000, channel: "ch18")]
+                $0.listenHz = 462_625_000
+                $0.recordJobIds = ["job_r1"]
+            })
+        XCTAssertEqual(r.statusWords, "listening and recording on channel 18")
+        XCTAssertTrue(r.isRecording)
+        r = row(radioAutomation { $0.recordJobIds = ["job_r1"] })
+        XCTAssertEqual(r.statusWords, "recording", "the recording's hang after the down edge")
+        XCTAssertEqual(r.radioWord, "live")
+    }
+
+    func testWaitingForTheRadioIsCautionWithTheDaemonsWordsInTheTooltip() {
+        var a = radioAutomation {
+            $0.state = .waiting
+            $0.detail =
+                "waiting for the radio: the app tuned NESDR SMArt v5 to 146.520 MHz; it goes back"
+                + " once nobody is using the radio"
+        }
+        XCTAssertEqual(row(a).status, .radioWaits)
+        XCTAssertEqual(row(a).statusWords, "waiting for the radio")
+        XCTAssertEqual(row(a).radioWord, "waiting")
+        XCTAssertTrue(
+            row(a).detail.hasSuffix(
+                " Waiting for the radio: the app tuned NESDR SMArt v5 to 146.520 MHz; it goes"
+                    + " back once nobody is using the radio."))
+        a.conversationID = "conv_1"
+        a.pendingWake.events = [.init()]
+        XCTAssertEqual(
+            row(a, conversation: waiting()).status, .asks, "a question outranks the radio")
+    }
+
+    func testARowWithoutRadioReportsNone() {
+        XCTAssertNil(row(automation()).radioWord)
+        var ended = radioAutomation { $0.carriers = [up(462_625_000)] }
+        ended.state = .automationCancelled
+        XCTAssertNil(row(ended).radioWord, "an ended one says why it ended")
+    }
+
+    func testItsRecordingsAreTheRecordJobsItMadeThatTheLibraryLists() {
+        func record(_ id: String, by client: String, decode: Bool = false) -> Leyline_V1_Job {
+            .with {
+                $0.jobID = id
+                $0.createdBy.clientID = client
+                $0.createdBy.kind = "job"
+                if decode { $0.decode = .init() } else { $0.record = .init() }
+            }
+        }
+        let jobs = [
+            record("job_01", by: "auto_1"), record("job_03", by: "auto_1"),
+            record("job_02", by: "auto_2"), record("job_04", by: "auto_1", decode: true),
+            record("job_05", by: "auto_1"),
+        ]
+        let context = AutomationContext(
+            jobs: jobs, listedRecordings: ["job_01", "job_02", "job_03", "job_04"])
+        let r = AutomationRow(
+            automation(), conversation: nil, now: Self.now, calendar: Self.calendar,
+            context: context)
+        XCTAssertEqual(
+            r.recordings, ["job_03", "job_01"],
+            "newest first; another automation's, a decode job and an unlisted one are not")
+        XCTAssertEqual(r.recordingsWords, "2 recordings")
+        XCTAssertNil(row(automation()).recordingsWords)
+    }
 }

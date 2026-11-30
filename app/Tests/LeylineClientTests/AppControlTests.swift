@@ -215,8 +215,16 @@ final class AppControlTests: XCTestCase {
             ])
         let back = try object(AppControl.encoded(state))
         let row = try XCTUnwrap((back["automations"] as? [[String: Any]])?.first)
-        XCTAssertEqual(row.keys.sorted(), ["ended", "fired", "line", "name", "status"])
+        XCTAssertEqual(
+            row.keys.sorted(),
+            [
+                "carrier", "ended", "fired", "line", "name", "radio", "recordings", "status",
+                "symbol",
+            ])
         XCTAssertTrue(row["status"] is NSNull)
+        XCTAssertTrue(row["radio"] is NSNull, "a schedule watches no radio")
+        XCTAssertTrue(row["carrier"] is NSNull)
+        XCTAssertEqual(row["recordings"] as? Int, 0)
         XCTAssertEqual(row["ended"] as? Bool, false)
     }
 

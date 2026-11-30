@@ -43,13 +43,17 @@ struct AutomationRowView: View {
 
     var body: some View {
         let asks = row.status == .asks
+        let caution = asks || row.status == .radioWaits
         let content = HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // Hidden from accessibility, as the row's label says what it is: an SF Symbol's own
+            // label differs between macOS releases.
             Image(systemName: row.symbol)
                 .font(Theme.Font.rowGlyph)
                 .foregroundStyle(
-                    row.isEnded ? Theme.inkFaintest : asks ? Theme.caution : Theme.good
+                    row.isEnded ? Theme.inkFaintest : caution ? Theme.caution : Theme.good
                 )
                 .frame(width: Theme.Layout.decoderSymbolWidth)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 // Stop sits on the name's line, so the lines under it run to the row's edge:
                 // beside the whole column it wrapped "Every hour · wakes the assistant".
@@ -63,11 +67,21 @@ struct AutomationRowView: View {
                 Text(row.line).font(Theme.Font.footnote)
                     .foregroundStyle(row.isEnded ? Theme.inkFaintest : Theme.inkTertiary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text(row.statusWords ?? row.fired).font(Theme.Font.footnote)
-                    .foregroundStyle(
-                        asks ? Theme.caution : row.isEnded ? Theme.inkFaintest : Theme.inkFaint
-                    )
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    // A recording running is kept, so its dot is the kept red.
+                    if row.isRecording {
+                        Image(systemName: "circle.fill").font(Theme.Font.arrowGlyph)
+                            .foregroundStyle(Theme.accentRec)
+                            .accessibilityHidden(true)
+                    }
+                    Text(row.statusWords ?? row.fired).font(Theme.Font.footnote)
+                        .foregroundStyle(statusInk(caution: caution))
+                        .lineLimit(1)
+                    if row.recordingsWords != nil {
+                        Spacer(minLength: 4)
+                        recordings
+                    }
+                }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 4)
@@ -83,6 +97,35 @@ struct AutomationRowView: View {
                 .identifiedGroup(identifier)
                 .accessibilityLabel("\(row.name), \(row.line), \(row.statusWords ?? row.fired)")
         }
+    }
+
+    /// The status line's ink: caution while it waits on you or on the radio, `good` while it is
+    /// on a carrier (live, as an open squelch is), dim once ended.
+    private func statusInk(caution: Bool) -> Color {
+        if caution { return Theme.caution }
+        if row.isEnded { return Theme.inkFaintest }
+        if row.carrier != nil || row.isRecording { return Theme.good }
+        return Theme.inkFaint
+    }
+
+    /// How many recordings it made, as a small button that opens the Library on the newest:
+    /// `<identifier>.recordings`.
+    private var recordings: some View {
+        Button {
+            session.openNewestRecording(of: row)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "recordingtape").font(Theme.Font.rowGlyph)
+                    .accessibilityHidden(true)
+                Text("\(row.recordings.count)").font(Theme.Font.footnote)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.inkTertiary)
+        .help("\(row.recordingsWords ?? ""): click to open the newest in the Library")
+        .accessibilityLabel(row.recordingsWords ?? "")
+        .accessibilityIdentifier("\(identifier).recordings")
     }
 
     /// An icon, as a watch's Stop is; the label and tooltip say Stop.

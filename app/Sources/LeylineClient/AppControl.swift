@@ -841,13 +841,30 @@ public struct ControlAutomationRow: Sendable, Equatable, Codable {
     public var status: String?
     /// It ended and is drawn dimmed until it drops out.
     public var ended: Bool
+    /// The SF Symbol before its name: `clock`, `dot.radiowaves.left.and.right`, `text.bubble`,
+    /// `flag.checkered`.
+    public var symbol: String
+    /// The radio for a carrier `when`: `watching`, `live` (a carrier up, or listen or record on
+    /// one) or `waiting`; null for any other `when`, and once it ended.
+    public var radio: String?
+    /// What it is on while live: `channel 18`, `462.5625 MHz`; null otherwise.
+    public var carrier: String?
+    /// How many of its recordings the Library lists; the row's `.recordings` opens the newest.
+    public var recordings: Int
 
-    public init(name: String, line: String, fired: String, status: String?, ended: Bool) {
+    public init(
+        name: String, line: String, fired: String, status: String?, ended: Bool,
+        symbol: String = "", radio: String? = nil, carrier: String? = nil, recordings: Int = 0
+    ) {
         self.name = name
         self.line = line
         self.fired = fired
         self.status = status
         self.ended = ended
+        self.symbol = symbol
+        self.radio = radio
+        self.carrier = carrier
+        self.recordings = recordings
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -857,10 +874,14 @@ public struct ControlAutomationRow: Sendable, Equatable, Codable {
         try c.encode(fired, forKey: .fired)
         try c.encode(status, forKey: .status)
         try c.encode(ended, forKey: .ended)
+        try c.encode(symbol, forKey: .symbol)
+        try c.encode(radio, forKey: .radio)
+        try c.encode(carrier, forKey: .carrier)
+        try c.encode(recordings, forKey: .recordings)
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, line, fired, status, ended
+        case name, line, fired, status, ended, symbol, radio, carrier, recordings
     }
 }
 

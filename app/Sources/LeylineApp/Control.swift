@@ -697,7 +697,8 @@ import LeylineClient
             return rows.map {
                 ControlAutomationRow(
                     name: $0.name, line: $0.line, fired: $0.fired, status: $0.statusWords,
-                    ended: $0.isEnded)
+                    ended: $0.isEnded, symbol: $0.symbol, radio: $0.radioWord,
+                    carrier: $0.carrier, recordings: $0.recordings.count)
             }
         }
 
