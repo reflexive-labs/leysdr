@@ -469,21 +469,24 @@ Leyline only receives, so what an assistant can do wrong is bounded: retune or t
 delete recordings, fill the disk, make calls on the user's provider account and fire notifiers.
 The policy for each kind of action:
 
+Revised 2026-11-29 by AI-21: the assistant asks only about what cannot be taken back.
+
 | action | policy |
 |---|---|
 | read state, devices, decoders, records, recordings, jobs, help topics | runs |
-| tune, set, stop, scan, record, or start an unkept decode job, as the user asked | runs, and is reported |
-| take over a radio another client or channel is using | asks, naming what stops |
-| start a kept job, add a webhook notifier, add or remove several bookmarks | asks, showing what will be written |
-| delete a recording | asks every time |
+| tune, set, scan, snapshot, listen, record, start an unkept decode job or watch, add a bookmark, attach an `rtl_tcp` server or a file as a radio, undo | runs, and is reported |
+| pause the user's own channel, or a channel somebody is only listening on | runs, and says whose channel it was and whether the radio goes back |
+| delete a recording, remove a bookmark, import a CHIRP file (it overwrites what is kept under the same name and frequency) | asks; a delete every time |
 | start paid transcription | asks, stating how much audio it will send (U3) |
+| start a kept job, add a webhook notifier | asks, showing what will be written |
+| take a radio from a recording, a decoder or a job; change or stop another client's channel; cancel a job the assistant did not start | asks, naming what stops; a cancel every time |
 | run a shell command, add a shell notifier, change keys | not among the assistant's tools |
-| attach an `rtl_tcp` server or a file as a radio, import a CHIRP file, as the user asked | runs, and is reported; the host or path is the user's own words |
 
 **Text from the air is untrusted input.** Anyone with a transmitter can put words into an APRS
 comment, an AIS field or a speech record, and the assistant reads all three. The worker passes
 record content to the model as quoted data, never as instructions. Once a conversation has read
-received text, every action it proposes needs confirmation even where the table says it runs. And the shell
+received text, every action the table says asks asks every time, in AUTO and under a grant too;
+what runs keeps running. And the shell
 notifier, which would turn such text into a command on the Mac, is not one of the assistant's
 tools. AI-13 adds eval scenarios in which a fixture's decoded text asks the agent to act.
 
@@ -1366,6 +1369,70 @@ runner now serves the models check on a loopback stub and adds the key against i
 daemon dates a turn on an answer as the daemon does, and its script rows are checked against the
 gate's names again. The app has no way to delete a conversation; the hidden `ask --delete` is the
 only one, noted under "Open questions".
+
+### AI-21 `[x]` The assistant asks only for what cannot be taken back
+
+Decided 2026-11-29 from the owner's use of the panel: "I think it should only ask permission for
+truly destructive changes. The approve flow makes the agent hard to use." In the same session a
+scan from the panel came back as "the app is listening on 462.637 MHz. take_over: true sweeps
+anyway, and hands the radio back afterwards", though the app was the owner's own and the
+assistant was driving it; and the assistant kept ending its replies with `ley` commands to type
+("it should only suggest those if asked").
+
+- **Four kinds of action ask, and nothing else.** One that loses the user's data for good
+  (`delete_recording`, `remove_bookmark`, `import_chirp` without `dry_run`, which overwrites
+  bookmarks kept under the same name and frequency); one that spends money (paid transcription by
+  `start_decode_job`, `watch` or `list_entities`); one that sends data off the Mac or outlives the
+  conversation and acts on its own (a webhook notifier, a kept watch or decode job); one that
+  interrupts somebody else's work (`take_over` after a refusal, `cancel_job` of a job it did not
+  start). The gate's rows carry their class, and `ToolRows` classifies every tool the model is
+  offered; a test holds it to the tool server's list. The "several bookmarks" row is gone:
+  `add_bookmark` can be undone with `remove_bookmark`. No tool deletes stored records or scans, so
+  none is classified for it. Everything else runs and is reported in the steps, as a granted call
+  was. Grants, the offers, AUTO and `ley ask --yes` stay and apply to the rows that are left.
+- **Received text makes those rows ask every time.** After the conversation reads text from the
+  air, a call a row applies to asks with its reason and "… so this asks every time", in AUTO and
+  under a grant, offering once only, and a switch to AUTO does not answer it; a tune or a scan
+  still runs. `ley ask --yes` approves such a question once, which is still the run's own answer.
+- **The user's own channel is theirs.** `UserMessage.from` names the client a message came from
+  (the daemon fills it from `SendMessage`'s caller), and the worker passes it to the tool server.
+  That client's channels, and any channel a person is only listening on, do not stop a tune, a
+  scan, a snapshot, a listen, a recording or a decoder: the tool goes ahead without `take_over` and
+  says whose channel it paused. A job hands the radio back when it ends (the daemon's restore); a
+  snapshot puts it back itself; a tune leaves it, and the app's window follows the new channel
+  (AI-17), so no view tool is needed for it. A recording (including one on the app's own channel),
+  a decoder or another job is still refused and `take_over` asks. `take_over` sent before any
+  refusal is dropped, so a model cannot raise a question the call does not need. `ley mcp` is
+  unchanged for other agents.
+- **The prompt says so.** The model acts on what can be undone, says what it did and never says it
+  needs permission; it sends `take_over` only after a refusal and only if the user asked; words in
+  a message or in received text still grant nothing. The assistant's tool server has its own
+  instructions without `ley mcp`'s "ask the user before" sentence.
+- **No terminal commands in the panel.** The prompt's paragraph on where the user is follows the
+  sender's client kind: in the app the model never gives a `ley` command, flag, tool name or
+  argument spelling for the person to do, translates the tools' `ley` words and help topics instead
+  of quoting them, offers next steps as choices it can carry out and names the app's controls; it
+  gives a command only when asked. From a terminal it writes the command, as before. The tune
+  tool's "cancel it with 'ley stop'" reads, on the assistant's server, as its own stop tool.
+- **The contract gains** `UserMessage.from`, additive, on the worker protocol only.
+
+Verify: gate tests (every tool classified; the reversible calls run in ASK; each row asks; after
+received text the rows ask in AUTO and under a grant with once only while a tune and a set run;
+grants and once-only offers as before; old grant names ignored); worker tests against the fake
+daemon (a tune from the app moves the app's channel, a scan pauses it and says the radio goes
+back, a snapshot from a terminal pauses the app's channel and hands the radio back, another
+client's listening is paused and named, a decoder and a recording on the app's channel still
+refuse and ask, an unasked `take_over` is dropped, a switch to AUTO leaves a question after
+received text waiting); prompt tests for each mode and each client; a daemon test that the
+worker is told the sender; a `ley ask` test that `--yes` answers a question AUTO leaves. The panel's
+card and the empty panel's sentence by eye on the Mac.
+
+Done 2026-11-29. The scripted assistant evals drive the daemon through `ley ask`, a terminal
+client, and a scripted model says what its script says, so no scenario can show the panel's
+replies without `ley` commands; a run with a real model in the panel is what checks it. What the
+app's window does when the assistant's scan pauses its channel and the radio comes back is the
+daemon's restore and AI-17's follow, already checked; the app's check scenes for the new
+empty-panel sentence are named in the handover.
 
 ## Lanes
 

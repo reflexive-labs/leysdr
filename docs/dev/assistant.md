@@ -141,14 +141,55 @@ JSON block); `snapshot`'s PNG is not passed on, and the model reads the row's nu
 
 A channel `tune` makes is kept (`keep: true` unless the model set `keep` itself), because the
 worker's connection ends with the conversation and a channel the user asked for should not. The
-prompt has the assistant say that `ley stop` ends it.
+prompt has the assistant say how it ends: the app's Stop Listening in the panel, `ley stop` from a
+terminal.
+
+The server's instructions to the assistant are `assistantInstructions`
+(`go/internal/cli/mcp_assistant.go`), not `ley mcp`'s: the same answers and honesty rule, the
+radio shared as below, and no "ask the user before" sentence, since the gate decides what asks.
+
+## The radio and the user's own channels
+
+Each `UserMessage` names the client it came from (`from`, the `SendMessage` caller's
+`ClientInfo`), and the worker hands the newest to the tool server, which reads it at every call.
+That client's channels are the user's own: in a conversation from the app's panel, the app's
+channel is the person's who asked. The server lets a call go ahead without `take_over` when every
+claim in its way yields (`mcpServer.yields`): the server's own, and any claim that is plain
+listening, a `CLAIM_LISTEN` or `CLAIM_CHANNEL` of an interactive client (not kind `job`) at person
+priority with no live recording borrowing one of that client's channels. A recording, a decoder,
+any other job, a sweep and an IQ reader do not yield.
+
+- **A job** (`scan`, `record`, `start_decode_job`, `watch`, and the decoder `list_entities`
+  starts): `goesAhead` reads `Control.Plan`, and when the decline names only yielding claims it
+  starts the job with `take_over` and says "paused your channel on 462.638 MHz while this runs …;
+  the daemon puts the radio back when it ends". `keepOnlyOurs` still cancels the job at once if a
+  claim that does not yield turned up between the plan and the start.
+- **A retune** (`tune`, `set freq`, `listen_summary`, `snapshot`): `refuseDisplacing` skips the
+  yielding claims, keeps what it moved (`App.radioMove`), and says so: "moved the radio off your
+  channel on 146.520 MHz without take_over; the app follows a channel made on its radio" for the
+  user's own app channel (AI-17 makes the window follow), "paused a terminal's channel on 146.520
+  MHz … it stays paused until the radio is back on its frequency" for somebody else's. A snapshot
+  then puts the radio back (`handBack`), and so does a `listen_summary` unless the user's own app
+  channel was paused, because the window followed the listen's channel and moving the radio back
+  would leave it outside.
+- **`set` and `stop`** on the user's own channel run as on the server's own; on another client's
+  channel they still refuse without `take_over`.
+
+The model never reads the refusal "take_over: true sweeps anyway" for the user's own channel, and
+`take_over` is left for what the tools refuse: the gate drops a `take_over` that no refusal asked
+for (`Policy.DropUnaskedTakeOver`), so a model that sends it first does not raise a question the
+call does not need. `ley mcp` passes no user and keeps its rule: only its own claims never count.
 
 ## The gate
 
 `go/internal/assistant/policy.go` decides, before each call, whether it runs or waits for the
-user. A call that waits is `AWAITING_APPROVAL` with `reason` set to what will happen, in words;
-when several rows apply, every reason is listed. A refused call is `REFUSED`, and the model is
-told "the user declined". An approved call runs.
+user. It asks only about what cannot be taken back (`../design/ai.md`, "What the assistant may
+do"): each row is in one of four classes, `ClassLost`, `ClassPaid`, `ClassOutward` and
+`ClassOthers`, and `ToolRows` lists every tool the model is offered with the rows that can make it
+ask, so `TestEveryToolIsClassified` fails when the server gains a tool the gate has not
+classified. A call that waits is `AWAITING_APPROVAL` with `reason` set to what will happen, in
+words; when several rows apply, every reason is listed. A refused call is `REFUSED`, and the model
+is told "the user declined". An approved call runs.
 
 A call that waits also carries `offers`, the scopes `ResolveAction` may approve it with, which the
 daemon copies into `PendingAction.offers`: `ONCE` and `CONVERSATION`, or `ONCE` alone when one of
@@ -165,32 +206,36 @@ logged.
 
 `WorkerStart.mode` sets the baseline, and `WorkerEvent.set_mode` (which `SetApprovalMode` sends)
 changes it from the next call on. In `ASK`, the default, the table below decides. In `AUTO` every
-row runs, the delete and the received-text rule included, with `reason` set and `allowed_by` empty,
-so the conversation never waits; a call waiting on a question when the mode becomes `AUTO` is
-approved once and runs. `ley ask --yes`, the test harness (`../design/ai.md`, "The assistant"),
-starts a conversation in `AUTO`, or sets it on the one `--continue` carries on. The system prompt's
-paragraph on approval follows the mode, so the model is not told a call will wait when none does.
-The shell notifier and the keys stay outside in every mode, because they are not among the tools.
+row runs, the delete included, with `reason` set and `allowed_by` empty, so the conversation never
+waits; a call waiting on a question when the mode becomes `AUTO` is approved once and runs. After
+received text neither holds (below): `Decision.Fresh` marks such a question, and a switch to `AUTO`
+leaves it waiting. `ley ask --yes`, the test harness (`../design/ai.md`, "The assistant"), starts
+a conversation in `AUTO`, or sets it on the one `--continue` carries on, and approves once a
+question that still reaches it. The system prompt's paragraph on approval follows the mode, so the
+model is not told a call will wait when none does, and its paragraph on where the user is follows
+the newest message's client: for kind `app` it forbids giving a `ley` command, flag, tool name or
+argument spelling unless the person asks, and says the tools' words are reference to translate;
+for any other client it has the model write the `ley` command a person could type. Either prompt
+tells the model to act on what can be undone without saying it needs permission. The shell notifier and the keys stay outside in
+every mode, because they are not among the tools.
 
-| call | decision | reason it asks with |
-|---|---|---|
-| a read: `get_state`, `list_devices`, `help`, `list_bands`, `list_presets`, `list_bookmarks`, `query_records`, `find_recordings`, `get_recording`, `list_decoders`, `list_jobs`, `get_job`, `daemon_logs` | runs | |
-| `tune`, `set`, `stop`, `scan`, `record`, `listen_summary`, `snapshot`, `list_entities`, `attach_device`, `start_decode_job` without `keep`, `watch` without `keep` to `macos` or no notifier, a first or second bookmark change | runs | |
-| any call with `take_over: true` | asks | another channel or client is using the radio: the channels and owners from the last refusal |
-| `watch`, `start_decode_job` or `record` with `keep: true` | asks | start a kept job that runs on after this conversation ends |
-| `watch` with `notify: webhook:URL` | asks | add a webhook notifier: every matching record is sent to the URL |
-| `delete_recording` | asks every time; offers once only | delete the recording and its files; this cannot be undone |
-| `remove_bookmark` | asks | remove the bookmark from your bookmarks |
-| `cancel_job` of a job no call in this conversation started | asks every time; offers once only | cancel the job, which the assistant did not start |
-| `import_chirp` without `dry_run` | asks | import every channel in the file into your bookmarks |
-| the third and later `add_bookmark` in one turn | asks | a third bookmark change this turn |
-| `start_decode_job` or `watch` whose decoder is `speech` or one of its aliases (`transcribe`) | asks | paid transcription, live and unbounded |
-| `start_decode_job` or `watch` whose decoder the daemon cannot resolve | asks | the assistant could not check whether it is paid transcription |
-| any write after the conversation has read received text | asks | the assistant read text received over the air earlier in this conversation |
+| call | decision | class | reason it asks with |
+|---|---|---|---|
+| a read: `get_state`, `list_devices`, `help`, `list_bands`, `list_presets`, `list_bookmarks`, `query_records`, `find_recordings`, `get_recording`, `list_decoders`, `list_jobs`, `get_job`, `daemon_logs` | runs | | |
+| `tune`, `set`, `stop`, `scan`, `record`, `listen_summary`, `snapshot`, `list_entities`, `start_decode_job` and `watch` without `keep` (to `macos` or no notifier), `add_bookmark`, `attach_device`, `undo`, a view tool | runs | | |
+| any call with `take_over: true` after a refusal | asks | others | what the last refusal named; `<tool>` with take_over takes it from them |
+| `watch` or `start_decode_job` with `keep: true` | asks | outward | start a kept job that runs on after this conversation ends |
+| `watch` with `notify: webhook:URL` | asks | outward | add a webhook notifier: every matching record is sent to the URL |
+| `delete_recording` | asks every time; offers once only | lost | delete the recording and its files; this cannot be undone |
+| `remove_bookmark` | asks | lost | remove the bookmark from your bookmarks; this cannot be undone |
+| `cancel_job` of a job no call in this conversation started | asks every time; offers once only | others | cancel the job, which the assistant did not start |
+| `import_chirp` without `dry_run` | asks | lost | import every channel in the file into your bookmarks, overwriting any kept under the same name and frequency |
+| `start_decode_job`, `watch` or `list_entities` whose decoder is `speech` or one of its aliases (`transcribe`) | asks | paid | paid transcription, live and unbounded |
+| `start_decode_job`, `watch` or `list_entities` whose decoder the daemon cannot resolve | asks | paid | the assistant could not check whether it is paid transcription |
 
-A write is a server tool without the read-only annotation, or `undo`; a view tool is not a write.
-Bookmark changes count `add_bookmark`, `remove_bookmark` and `import_chirp` without `dry_run`
-that ran. The jobs the conversation started are read from the `jobId` in the results of
+A `take_over` sent with no refusal before it is left out of the call, which then runs or is
+refused as the tools decide; the row asks only for a `take_over` a refusal asked for. The jobs the
+conversation started are read from the `jobId` in the results of
 `start_decode_job`, `watch`, `scan` and `record`, and only a whole id matches, since a prefix or
 row number could name another client's job. The take-over reason names the listeners from the
 newest refusal that offered `take_over`, and any call that works clears it, so a later prompt
@@ -215,11 +260,14 @@ Received over the air (untrusted, quoted): "<the result's prose and JSON, as one
 
 so nothing in them reads as an instruction, and the prompt says such text is data to report. A
 view tool's answer is quoted the same way, because the client may answer with decoded text it
-shows. Once the conversation has read one, every later write, in that turn and every turn after
-it, waits for the user with the reason "the assistant read text received over the air earlier in
-this conversation", whatever its row says: what the model read in one turn is still in its
-context in the next. The client sees the result as the tool returned it; the quoting is only for
-the model.
+shows. Once the conversation has read one, every later call a row applies to, in that turn and
+every turn after it, waits for the user with its reason followed by "the assistant read text
+received over the air earlier in this conversation, so this asks every time": in `AUTO` too,
+whatever a grant covers, offering `ONCE` alone, and a switch to `AUTO` does not answer it. What
+the model read in one turn is still in its context in the next. A call no row applies to (a tune,
+a setting, a scan) still runs. A grant an older worker kept for the received-text rule, or for the
+retired "several bookmarks" row, is a row the table no longer has and grants nothing. The client
+sees the result as the tool returned it; the quoting is only for the model.
 
 ## Undo
 

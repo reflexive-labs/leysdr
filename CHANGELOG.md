@@ -5,6 +5,17 @@ What changed for someone using Leyline, newest first. Each released version has 
 
 ## Unreleased
 
+- **The assistant asks only about what cannot be undone.** It tunes, changes settings, scans,
+  listens, records, starts its own decoders and adds bookmarks without a question, and each step
+  still shows in the panel. It asks before deleting a recording or a bookmark, importing a CHIRP
+  file over bookmarks you have, paid transcription, a job that keeps running after the
+  conversation or a webhook, cancelling somebody else's job, and interrupting a recording or a
+  decoder. After it has read text that came over the air, those questions are asked every time.
+- **The assistant treats the app's channel as yours.** Asked to scan or listen from the panel, it
+  pauses what the app is listening to and hands the radio back afterwards, as Scan band does,
+  instead of saying another client has the radio; a tune moves the app with it.
+- **The assistant in the app no longer tells you to type `ley` commands.** It offers next steps it
+  can take itself, names the app's own controls, and gives a command only when you ask for one.
 - **Speech reads as it is spoken.** A long transmission is cut into pieces of at most 8 s
   instead of 30 s, so its words reach the Decoders log a sentence or two at a time rather than when
   it ends. The cut still falls at the quietest moment of the last quarter before each 8 s, which
