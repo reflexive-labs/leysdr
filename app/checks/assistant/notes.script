@@ -1,0 +1,4 @@
+{"tool": "write_note", "args": {"name": "gmrs-log.md", "text": "19:42 channel 18 quiet\n"}}
+{"text": "Wrote it to gmrs-log.md."}
+{"tool": "read_note", "args": {"name": "gmrs-log.md"}}
+{"text": "It holds one line."}

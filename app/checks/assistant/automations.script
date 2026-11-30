@@ -1,0 +1,2 @@
+{"tool": "create_automation", "args": {"name": "hourly GMRS summary", "when": {"every_minutes": 60}, "note": "summarise what was heard and append it to gmrs-log.md"}}
+{"text": "Every hour I will look at GMRS and write what I heard to gmrs-log.md."}

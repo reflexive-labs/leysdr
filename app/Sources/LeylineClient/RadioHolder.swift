@@ -116,6 +116,17 @@ public enum RadioHolder: Sendable, Equatable {
         return holder.sentence(for: d)
     }
 
+    /// Whether a refusal says nothing the window does not already: `DEVICE_BUSY` on a radio
+    /// another program holds, whose holder the device chip, its tooltip and the device menu name.
+    /// The window's own tune at launch and on reconnecting, which nobody asked for, is then only
+    /// logged; a tune the person asked for still puts the sentence in the strip, where they look.
+    public static func saysItself(
+        _ e: LeylineError, deviceID: String?, devices: [Leyline_V1_DeviceDescriptor]
+    ) -> Bool {
+        e.code == "DEVICE_BUSY"
+            && heldDevice(target: e.target, deviceID: deviceID, in: devices) != nil
+    }
+
     /// `reason(code:message:…)` for a `LeylineError`.
     public static func reason(
         _ e: LeylineError, deviceID: String?, devices: [Leyline_V1_DeviceDescriptor],

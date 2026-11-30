@@ -604,9 +604,11 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
     /// for the note, when the card has no line under its sentence.
     public var question: String?
     public var note: String?
+    /// The note cards on the panel's steps, oldest first, by the note's name (`gmrs-log.md`).
+    public var notes: [String]
 
     enum CodingKeys: String, CodingKey {
-        case turns, state, thinking, input, buttons, question, note
+        case turns, state, thinking, input, buttons, question, note, notes
         case inputFocused = "input_focused"
         case stopShown = "stop_shown"
     }
@@ -614,7 +616,7 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
     public init(
         turns: [Turn] = [], state: String? = nil, thinking: Bool = false, input: String = "",
         inputFocused: Bool = false, stopShown: Bool = false, buttons: [Button] = [],
-        question: String? = nil, note: String? = nil
+        question: String? = nil, note: String? = nil, notes: [String] = []
     ) {
         self.turns = turns
         self.state = state
@@ -625,6 +627,7 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
         self.buttons = buttons
         self.question = question
         self.note = note
+        self.notes = notes
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -638,6 +641,7 @@ public struct ControlAssistant: Sendable, Equatable, Codable {
         try c.encode(buttons, forKey: .buttons)
         try c.encode(question, forKey: .question)
         try c.encode(note, forKey: .note)
+        try c.encode(notes, forKey: .notes)
     }
 }
 
@@ -802,6 +806,41 @@ public struct ControlDecodingRow: Sendable, Equatable, Codable {
         self.decoder = decoder
         self.title = title
         self.count = count
+    }
+}
+
+/// `state`'s `automations`: one of the Radio sidebar's automation rows, as drawn.
+public struct ControlAutomationRow: Sendable, Equatable, Codable {
+    /// Its name, its line (`Every hour · wakes the assistant`) and its counts (`not fired yet ·
+    /// next 15:00`).
+    public var name: String
+    public var line: String
+    public var fired: String
+    /// What the row says in place of nothing: `waiting to ask you something`, why it ended; null
+    /// for an automation that only waits.
+    public var status: String?
+    /// It ended and is drawn dimmed until it drops out.
+    public var ended: Bool
+
+    public init(name: String, line: String, fired: String, status: String?, ended: Bool) {
+        self.name = name
+        self.line = line
+        self.fired = fired
+        self.status = status
+        self.ended = ended
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(line, forKey: .line)
+        try c.encode(fired, forKey: .fired)
+        try c.encode(status, forKey: .status)
+        try c.encode(ended, forKey: .ended)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, line, fired, status, ended
     }
 }
 
@@ -1003,6 +1042,8 @@ public struct ControlViewState: Sendable, Equatable, Codable {
     /// The Radio sidebar's rows of the running decoders, in its order; null when none runs and
     /// the sidebar has none.
     public var decodingRows: [ControlDecodingRow]?
+    /// The Radio sidebar's automation rows, in its order; null when it shows none.
+    public var automations: [ControlAutomationRow]?
     /// The tags the waterfall draws, newest first, while the Radio shows and View ▸ Show Decoded
     /// Names is on; null otherwise.
     public var waterfallTags: [ControlWaterfallTag]?
@@ -1040,6 +1081,7 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         case decoded
         case decoders
         case decodingRows = "decoding_rows"
+        case automations
         case waterfallTags = "waterfall_tags"
         case waterfall
         case claims
@@ -1061,7 +1103,8 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         logNames: String? = nil, sort: String = "frequency", bookmarkRows: [String] = [],
         libraryRows: [String] = [], decodeWith: [String] = [], decoded: [ControlDecodedRow] = [],
         decoders: ControlDecoders? = nil,
-        decodingRows: [ControlDecodingRow]? = nil, waterfallTags: [ControlWaterfallTag]? = nil,
+        decodingRows: [ControlDecodingRow]? = nil, automations: [ControlAutomationRow]? = nil,
+        waterfallTags: [ControlWaterfallTag]? = nil,
         claims: [ControlClaim]? = nil, waterfall: ControlWaterfall? = nil
     ) {
         self.claims = claims
@@ -1070,6 +1113,7 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         self.decoded = decoded
         self.decoders = decoders
         self.decodingRows = decodingRows
+        self.automations = automations
         self.waterfallTags = waterfallTags
         self.place = place
         self.tunedHz = tunedHz
@@ -1159,6 +1203,7 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         try c.encode(decoded, forKey: .decoded)
         try c.encode(decoders, forKey: .decoders)
         try c.encode(decodingRows, forKey: .decodingRows)
+        try c.encode(automations, forKey: .automations)
         try c.encode(waterfallTags, forKey: .waterfallTags)
         try c.encode(waterfall, forKey: .waterfall)
         try c.encode(claims, forKey: .claims)

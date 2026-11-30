@@ -666,6 +666,7 @@ import LeylineClient
                 } ?? [],
                 decoders: Self.decodersState(s),
                 decodingRows: Self.decodingRows(s),
+                automations: Self.automationRows(s),
                 waterfallTags: s.place == .radio && s.showsDecodedNames
                     ? s.shownWaterfallTags.map {
                         ControlWaterfallTag(name: $0.name, hz: $0.frequencyHz)
@@ -686,6 +687,17 @@ import LeylineClient
             guard !rows.isEmpty else { return nil }
             return rows.map {
                 ControlDecodingRow(decoder: $0.decoder, title: $0.title, count: $0.count)
+            }
+        }
+
+        /// The Radio sidebar's automation rows, nil when it shows none.
+        private static func automationRows(_ s: AppSession) -> [ControlAutomationRow]? {
+            let rows = s.automationRows(now: Date())
+            guard !rows.isEmpty else { return nil }
+            return rows.map {
+                ControlAutomationRow(
+                    name: $0.name, line: $0.line, fired: $0.fired, status: $0.statusWords,
+                    ended: $0.isEnded)
             }
         }
 
@@ -835,7 +847,9 @@ import LeylineClient
                 question: elements.first { $0.identifier == "assistant.card.question" }
                     .map { $0.value ?? $0.label },
                 note: elements.first { $0.identifier == "assistant.card.note" }
-                    .map { $0.value ?? $0.label })
+                    .map { $0.value ?? $0.label },
+                notes: (view?.turns ?? []).flatMap(\.steps).compactMap(NoteCard.card(for:))
+                    .map(\.name))
         }
 
         /// The insertion point of the field being typed into, in characters from its start.

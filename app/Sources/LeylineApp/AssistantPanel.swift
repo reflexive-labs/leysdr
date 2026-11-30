@@ -289,6 +289,10 @@ struct StepView: View {
             if open {
                 StepBody(step: step)
             }
+            // A note the step wrote or read: its name and two buttons, open or closed.
+            if let card = NoteCard.card(for: step) {
+                NoteCardView(card: card)
+            }
         }
     }
 
@@ -297,6 +301,64 @@ struct StepView: View {
         case .toolCallAwaitingApproval, .toolCallRefused: Theme.caution
         case .toolCallDone where step.isError: Theme.recording
         default: Theme.inkFaint
+        }
+    }
+}
+
+/// A note on a step (`docs/plans/automation.md`, AU-1): the note's name and Open and Show in
+/// Finder, which find its file through `ResolveLocalPath`. The panel never shows what the note
+/// says: Open hands it to the app the system opens it with. While the file cannot be found (a
+/// daemon on another Mac, a deleted note, no daemon), both buttons are disabled and their tooltip
+/// says why; a press finds the file again first, so a note deleted since is not opened. The card is `assistant.note.<name>`, its buttons `.open` and `.finder`.
+struct NoteCardView: View {
+    @Environment(AppSession.self) private var session
+    let card: NoteCard
+    /// The file, or why there is none; nil until `ResolveLocalPath` answers.
+    @State private var resolved: Result<String, NoteUnavailable>?
+
+    var body: some View {
+        let identifier = "assistant.note.\(ViewIdentifier.slug(card.name))"
+        let path: String? = if case .success(let p)? = resolved { p } else { nil }
+        let why: String? = if case .failure(let w)? = resolved { w.words } else { nil }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "doc.text").font(Theme.Font.rowGlyph)
+                .foregroundStyle(Theme.inkTertiary)
+            Text(card.name).font(Theme.Font.value).foregroundStyle(Theme.inkSecondary)
+                .lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled)
+            Spacer(minLength: 4)
+            Button("Open") { act(session.openNote) }
+                .buttonStyle(ActionButtonStyle(filled: false))
+                .disabled(path == nil)
+                .help(why ?? "Open the note in the app that opens its kind of file")
+                .accessibilityIdentifier("\(identifier).open")
+            Button("Show in Finder") { act(session.revealNote) }
+                .buttonStyle(ActionButtonStyle(filled: false))
+                .disabled(path == nil)
+                .help(why ?? "Show the note's file in its folder")
+                .accessibilityIdentifier("\(identifier).finder")
+        }
+        .font(Theme.Font.label)
+        .padding(.horizontal, Theme.Layout.assistantBoxPadding)
+        .padding(.vertical, Theme.Layout.assistantButtonPaddingV)
+        .background(
+            Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Layout.assistantBoxRadius)
+        )
+        .identifiedGroup(identifier)
+        .task(id: "\(card.uri) \(session.isLive)") {
+            resolved = await session.notePath(card)
+        }
+    }
+
+    /// Finds the file again before acting on it, since the note may have been deleted since the
+    /// card was drawn; when it has gone the buttons are disabled with why, and nothing opens.
+    private func act(_ action: @escaping @MainActor (String) -> Void) {
+        let session = session
+        let card = card
+        Task {
+            let now = await session.notePath(card)
+            resolved = now
+            if case .success(let path) = now { action(path) }
         }
     }
 }

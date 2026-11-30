@@ -1058,6 +1058,73 @@ scenes:
       - {cmd: file, path: ai/record.jsonl, contains: remove the APRS bookmark}
       - {cmd: file, path: ai/record.jsonl, contains: then stop}
 
+  # The automations in the Radio sidebar (docs/plans/automation.md, AU-4): none, no section;
+  # the assistant makes an hourly wake (its create_automation tool, AU-5) and the sidebar has an
+  # Automations head and a row with its name, "Every hour · wakes the assistant" and its counts,
+  # as `ley automations` lists it; the row's Stop cancels it in the daemon, and the row stays,
+  # dim, saying who stopped it, for a few minutes. The rows' times are to the minute on the
+  # daemon's shifted clock. A row waiting on a question (a woken turn that asks) needs a wake to
+  # fire, a minute at least, and is checked by AutomationRowsTests.
+  - name: automations
+    covers: [AutomationsView.swift, AutomationRows.swift, SidebarView.swift]
+    fixtures: [{name: scene_2m}]
+    clock: "19:42"
+    bookmarks: ../../site/shots/home.csv
+    ai: {script: assistant/automations.script}
+    steps:
+      - ley: [set, squelch, "off"]
+    stage:
+      place: radio
+      assistant: true
+      settle: 3
+    app:
+      - {cmd: state, expect: {automations: null}}
+      - {cmd: press, identifier: assistant.input}
+      - {cmd: type, text: log GMRS every hour}
+      - {cmd: key, keys: return}
+      - {cmd: wait, seconds: 3}
+      - {cmd: state, expect: {assistant.state: ready, automations.0.name: hourly GMRS summary, automations.0.line: "Every hour · wakes the assistant", automations.0.status: null, automations.0.ended: false}}
+      - {cmd: ley, args: [automations], expect_stdout: ["hourly GMRS summary", "every 1 h", "active"]}
+      - {cmd: snapshot, name: listed}
+      - {cmd: ax, name: listed}
+      - {cmd: press, identifier: sidebar.automation.0.stop}
+      - {cmd: wait, seconds: 1, expect_log: "automation: cancel auto_"}
+      - {cmd: state, expect: {automations.0.name: hourly GMRS summary, automations.0.ended: true, automations.0.status: stopped by the app}}
+      - {cmd: ley, args: [automations], expect_stdout: cancelled}
+      - {cmd: snapshot, name: stopped}
+
+  # A note on the assistant's step (docs/plans/automation.md, AU-1): a write_note that worked
+  # carries a card with the note's name, Open and Show in Finder, enabled once ResolveLocalPath
+  # has found the file on this Mac, and a read_note gets the same card. The panel never shows
+  # what the note says. Neither button is pressed: either would open the file on the Mac running
+  # the check. Disabled buttons and their reasons (a deleted note, a daemon on another Mac) are
+  # NoteCardTests'.
+  - name: assistant-note-card
+    covers: [AssistantPanel.swift, NoteCard.swift, AssistantStepDetail.swift]
+    fixtures: [{name: scene_2m}]
+    bookmarks: ../../site/shots/home.csv
+    ai: {script: assistant/notes.script}
+    steps:
+      - ley: [set, squelch, "off"]
+    stage:
+      place: radio
+      assistant: true
+      settle: 3
+    app:
+      - {cmd: press, identifier: assistant.input}
+      - {cmd: type, text: start a log for GMRS}
+      - {cmd: key, keys: return}
+      - {cmd: wait, seconds: 3}
+      - {cmd: state, expect: {assistant.state: ready, assistant.notes.0: gmrs-log.md, assistant.buttons.2.id: assistant.note.gmrs-log-md.open, assistant.buttons.2.enabled: true, assistant.buttons.3.id: assistant.note.gmrs-log-md.finder, assistant.buttons.3.enabled: true}}
+      - {cmd: ley, args: [notes, show, gmrs-log.md], expect_stdout: channel 18 quiet}
+      - {cmd: snapshot, name: written}
+      - {cmd: ax, name: written}
+      - {cmd: press, identifier: assistant.input}
+      - {cmd: type, text: read it back}
+      - {cmd: key, keys: return}
+      - {cmd: wait, seconds: 3}
+      - {cmd: state, expect: {assistant.state: ready, assistant.notes.0: gmrs-log.md, assistant.notes.1: gmrs-log.md}}
+
   # The app's view tools (docs/plans/app.md, the assistant panel): the column opened in a narrow
   # window widens the window rather than squeezing the canvas, and the window's minimum grows by
   # it; "show me 2 m" fits the part of 2 m the radio captures, which on scene_2m is the whole
@@ -2484,6 +2551,10 @@ scenes:
       expanded_band: 2m
       settle: 2
     app:
+      # The tune the window makes at launch is refused and said once, by the chip, its tooltip
+      # and the menu: the strip under the spectrum holds no notice or error, so the empty
+      # state's words come first in notices.
+      - {cmd: state, expect: {popover: "", notices.0: "Pick a band to listen. The sidebar's bands set the radio, the mode and the squelch at once."}}
       - {cmd: hover, identifier: toolbar.device, expect: {tooltip: "SDR++ is using the HackRF One. Quit it, then try again."}}
       - {cmd: press, identifier: toolbar.device}
       - {cmd: wait, seconds: 1}

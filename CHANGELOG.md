@@ -44,7 +44,17 @@ What changed for someone using Leyline, newest first. Each released version has 
   holder ("SDR++ is using the HackRF Pro. Quit it, then try again."), and a radio the engine itself
   kept a stale hold on offers Restart engine. A sweep refused for it says so under its band only,
   no longer in the strip over the waterfall too, and a refused tune, recording or decoder uses the
-  same sentence.
+  same sentence. The tune the app makes by itself at launch and on reconnecting no longer repeats
+  it in the strip; a tune you ask for still does.
+- **Automations show in the Radio sidebar.** Under the running decoders, each automation the
+  daemon keeps is a row: its name, what it waits for and what it does ("Every hour · wakes the
+  assistant"), how often it has fired and when it fires next, and a stop button. One whose
+  assistant is waiting to ask you something says so, and a click opens the assistant on that
+  conversation. One that ended stays for a few minutes, dimmed, saying why. `ley automations`
+  lists the same.
+- **A note the assistant writes is a card in the panel.** When the assistant writes to or reads
+  a note, its step carries the note's name with Open, which opens the file in its usual app, and
+  Show in Finder. Both are disabled, saying why, when the file is not on this Mac.
 - **The app starts a source build's engine.** With `ley daemon install`'s job on disk, "The engine
   is not running" has a Start engine button instead of telling you to type `ley daemon start`.
 - **A radio another program has says which program.** On macOS `ley devices` reads
