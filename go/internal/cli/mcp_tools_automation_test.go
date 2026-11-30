@@ -374,20 +374,34 @@ func TestMCPCarrierAutomation(t *testing.T) {
 		args map[string]any
 		want []string
 	}{
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs"}}, "then": []any{map[string]any{"action": "listen"}}},
-			[]string{"GMRS (462.5375 MHz to 467.7375 MHz) is too wide for one watch", "gmrs-462 and gmrs-467", "pick the part"}},
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462", "edge": "down"}}, "then": []any{map[string]any{"action": "listen"}}},
-			[]string{"edge up or both"}},
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "notify", "to": "shell:say hi"}}},
-			[]string{"no shell notifier"}},
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "notify", "to": "webhook:nope"}}},
-			[]string{"http or https URL"}},
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "nowhere"}}, "then": []any{map[string]any{"action": "listen"}}},
-			[]string{"neither a band"}},
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "listen"}, map[string]any{"action": "listen"}}},
-			[]string{"listen twice"}},
-		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}},
-			[]string{"note is required with a wake"}},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs"}}, "then": []any{map[string]any{"action": "listen"}}},
+			[]string{"GMRS (462.5375 MHz to 467.7375 MHz) is too wide for one watch", "gmrs-462 and gmrs-467", "pick the part"},
+		},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462", "edge": "down"}}, "then": []any{map[string]any{"action": "listen"}}},
+			[]string{"edge up or both"},
+		},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "notify", "to": "shell:say hi"}}},
+			[]string{"no shell notifier"},
+		},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "notify", "to": "webhook:nope"}}},
+			[]string{"http or https URL"},
+		},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "nowhere"}}, "then": []any{map[string]any{"action": "listen"}}},
+			[]string{"neither a band"},
+		},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "listen"}, map[string]any{"action": "listen"}}},
+			[]string{"listen twice"},
+		},
+		{
+			map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}},
+			[]string{"note is required with a wake"},
+		},
 	} {
 		r := h.call(t, "create_automation", c.args)
 		for _, want := range c.want {
