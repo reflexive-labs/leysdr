@@ -198,6 +198,22 @@ message Turn {
   // daemon kept from before the field. The worker sets it, and the daemon when it closes a turn
   // itself: a StopTurn the worker did not answer in time, or a restart.
   StopReason stop_reason = 7;
+  // Who wrote a user turn: a person (UNSPECIFIED, as every turn before the field) or the daemon
+  // waking the assistant for an automation, whose id is then automation_id. Unset on an
+  // assistant turn. Added 2026-11-29 (automation.proto; docs/plans/automation.md, AU-2).
+  MessageOrigin origin = 8;
+  string automation_id = 9;
+}
+
+// Who wrote a user turn.
+enum MessageOrigin {
+  MESSAGE_ORIGIN_UNSPECIFIED = 0;      // a person, through SendMessage
+  // The daemon, for an automation whose `when` is the clock: the text is the wake block the
+  // daemon wrote and nothing in it came from the radio.
+  MESSAGE_ORIGIN_SCHEDULE_WAKE = 1;
+  // The daemon, for an automation whose `when` is something on the radio (AU-3): the wake block
+  // carries what was received, and is to be treated as received text, not as the user's words.
+  MESSAGE_ORIGIN_RADIO_WAKE = 2;
 }
 enum StopReason {
   STOP_REASON_UNSPECIFIED = 0;
@@ -353,7 +369,16 @@ message WorkerStart {
   bool resume = 8;
   ApprovalMode mode = 9;               // the conversation's mode; unset: ASK
 }
-message UserMessage { string turn_id = 1; string text = 2; }
+// origin and automation_id are the user turn's (Turn.origin). A wake (origin set) is not something
+// the user typed: the worker records it in its transcript as a wake, and with no_view_tools it
+// offers the model no view tools for that turn, because no client may be there to answer one.
+message UserMessage {
+  string turn_id = 1;
+  string text = 2;
+  MessageOrigin origin = 3;
+  string automation_id = 4;
+  bool no_view_tools = 5;              // this turn only; WorkerStart.view_tools stand for the next
+}
 // scope is the ResolveActionRequest's, unset when it refuses.
 message ActionResolved { string call_id = 1; bool approved = 2; ApprovalScope scope = 3; }
 message ViewToolAnswer {

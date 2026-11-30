@@ -2174,6 +2174,7 @@ type Event struct {
 	//	*Event_Ai
 	//	*Event_Usage
 	//	*Event_Conversation
+	//	*Event_Automation
 	Body          isEvent_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2329,6 +2330,15 @@ func (x *Event) GetConversation() *Conversation {
 	return nil
 }
 
+func (x *Event) GetAutomation() *Automation {
+	if x != nil {
+		if x, ok := x.Body.(*Event_Automation); ok {
+			return x.Automation
+		}
+	}
+	return nil
+}
+
 type isEvent_Body interface {
 	isEvent_Body()
 }
@@ -2390,6 +2400,12 @@ type Event_Conversation struct {
 	Conversation *Conversation `protobuf:"bytes,13,opt,name=conversation,proto3,oneof"`
 }
 
+type Event_Automation struct {
+	// An automation changed: created, fired, folded a wake, ended. The whole Automation each
+	// time, an ended one included (automation.proto).
+	Automation *Automation `protobuf:"bytes,14,opt,name=automation,proto3,oneof"`
+}
+
 func (*Event_Device) isEvent_Body() {}
 
 func (*Event_Capture) isEvent_Body() {}
@@ -2411,6 +2427,8 @@ func (*Event_Ai) isEvent_Body() {}
 func (*Event_Usage) isEvent_Body() {}
 
 func (*Event_Conversation) isEvent_Body() {}
+
+func (*Event_Automation) isEvent_Body() {}
 
 type WriteRejected struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3280,6 +3298,7 @@ type GetStateResponse struct {
 	Ai            *AIState               `protobuf:"bytes,9,opt,name=ai,proto3" json:"ai,omitempty"`                        // the keys (never their secrets) and each feature's model
 	Usage         []*UsageLine           `protobuf:"bytes,10,rep,name=usage,proto3" json:"usage,omitempty"`                 // the ledger's lines, the same ones Event.usage updates
 	Conversations []*Conversation        `protobuf:"bytes,11,rep,name=conversations,proto3" json:"conversations,omitempty"` // the assistant's conversations, ended ones included
+	Automations   []*Automation          `protobuf:"bytes,12,rep,name=automations,proto3" json:"automations,omitempty"`     // the automations, those that ended in the last 7 days included
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3387,6 +3406,13 @@ func (x *GetStateResponse) GetUsage() []*UsageLine {
 func (x *GetStateResponse) GetConversations() []*Conversation {
 	if x != nil {
 		return x.Conversations
+	}
+	return nil
+}
+
+func (x *GetStateResponse) GetAutomations() []*Automation {
+	if x != nil {
+		return x.Automations
 	}
 	return nil
 }
@@ -4517,7 +4543,7 @@ var File_leyline_v1_control_proto protoreflect.FileDescriptor
 const file_leyline_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"\x18leyline/v1/control.proto\x12\n" +
-	"leyline.v1\x1a\x17leyline/v1/common.proto\x1a\x15leyline/v1/jobs.proto\x1a\x17leyline/v1/decode.proto\x1a\x13leyline/v1/ai.proto\"\x9b\x05\n" +
+	"leyline.v1\x1a\x17leyline/v1/common.proto\x1a\x15leyline/v1/jobs.proto\x1a\x17leyline/v1/decode.proto\x1a\x13leyline/v1/ai.proto\x1a\x1bleyline/v1/automation.proto\"\x9b\x05\n" +
 	"\x10DeviceDescriptor\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x16\n" +
 	"\x06driver\x18\x02 \x01(\tR\x06driver\x12\x14\n" +
@@ -4647,7 +4673,7 @@ const file_leyline_v1_control_proto_rawDesc = "" +
 	"\x05param\"^\n" +
 	"\fWriteSummary\x12'\n" +
 	"\x0fwrites_received\x18\x01 \x01(\x04R\x0ewritesReceived\x12%\n" +
-	"\x0ewrites_applied\x18\x02 \x01(\x04R\rwritesApplied\"\x80\x05\n" +
+	"\x0ewrites_applied\x18\x02 \x01(\x04R\rwritesApplied\"\xba\x05\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x123\n" +
 	"\tcaused_by\x18\x02 \x01(\v2\x16.leyline.v1.ClientInfoR\bcausedBy\x126\n" +
@@ -4662,7 +4688,10 @@ const file_leyline_v1_control_proto_rawDesc = "" +
 	" \x01(\v2\x14.leyline.v1.PlaybackH\x00R\bplayback\x12%\n" +
 	"\x02ai\x18\v \x01(\v2\x13.leyline.v1.AIStateH\x00R\x02ai\x12-\n" +
 	"\x05usage\x18\f \x01(\v2\x15.leyline.v1.UsageLineH\x00R\x05usage\x12>\n" +
-	"\fconversation\x18\r \x01(\v2\x18.leyline.v1.ConversationH\x00R\fconversationB\x06\n" +
+	"\fconversation\x18\r \x01(\v2\x18.leyline.v1.ConversationH\x00R\fconversation\x128\n" +
+	"\n" +
+	"automation\x18\x0e \x01(\v2\x16.leyline.v1.AutomationH\x00R\n" +
+	"automationB\x06\n" +
 	"\x04body\"P\n" +
 	"\rWriteRejected\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\x04R\x03tag\x12-\n" +
@@ -4722,7 +4751,7 @@ const file_leyline_v1_control_proto_rawDesc = "" +
 	"\x13ListDevicesResponse\x126\n" +
 	"\adevices\x18\x01 \x03(\v2\x1c.leyline.v1.DeviceDescriptorR\adevices\"?\n" +
 	"\x0fGetStateRequest\x12,\n" +
-	"\x05scope\x18\x01 \x01(\v2\x16.leyline.v1.EventScopeR\x05scope\"\x8c\x04\n" +
+	"\x05scope\x18\x01 \x01(\v2\x16.leyline.v1.EventScopeR\x05scope\"\xc6\x04\n" +
 	"\x10GetStateResponse\x126\n" +
 	"\adevices\x18\x01 \x03(\v2\x1c.leyline.v1.DeviceDescriptorR\adevices\x12/\n" +
 	"\bcaptures\x18\x02 \x03(\v2\x13.leyline.v1.CaptureR\bcaptures\x12/\n" +
@@ -4735,7 +4764,8 @@ const file_leyline_v1_control_proto_rawDesc = "" +
 	"\x02ai\x18\t \x01(\v2\x13.leyline.v1.AIStateR\x02ai\x12+\n" +
 	"\x05usage\x18\n" +
 	" \x03(\v2\x15.leyline.v1.UsageLineR\x05usage\x12>\n" +
-	"\rconversations\x18\v \x03(\v2\x18.leyline.v1.ConversationR\rconversations\"\xaf\x01\n" +
+	"\rconversations\x18\v \x03(\v2\x18.leyline.v1.ConversationR\rconversations\x128\n" +
+	"\vautomations\x18\f \x03(\v2\x16.leyline.v1.AutomationR\vautomations\"\xaf\x01\n" +
 	"\n" +
 	"DaemonInfo\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x10\n" +
@@ -4990,12 +5020,13 @@ var file_leyline_v1_control_proto_goTypes = []any{
 	(*AIState)(nil),                  // 67: leyline.v1.AIState
 	(*UsageLine)(nil),                // 68: leyline.v1.UsageLine
 	(*Conversation)(nil),             // 69: leyline.v1.Conversation
-	(*ErrorDetail)(nil),              // 70: leyline.v1.ErrorDetail
-	(*DecodeConfig)(nil),             // 71: leyline.v1.DecodeConfig
-	(*RecordConfig)(nil),             // 72: leyline.v1.RecordConfig
-	(*ScanConfig)(nil),               // 73: leyline.v1.ScanConfig
-	(*MonitorConfig)(nil),            // 74: leyline.v1.MonitorConfig
-	(*Empty)(nil),                    // 75: leyline.v1.Empty
+	(*Automation)(nil),               // 70: leyline.v1.Automation
+	(*ErrorDetail)(nil),              // 71: leyline.v1.ErrorDetail
+	(*DecodeConfig)(nil),             // 72: leyline.v1.DecodeConfig
+	(*RecordConfig)(nil),             // 73: leyline.v1.RecordConfig
+	(*ScanConfig)(nil),               // 74: leyline.v1.ScanConfig
+	(*MonitorConfig)(nil),            // 75: leyline.v1.MonitorConfig
+	(*Empty)(nil),                    // 76: leyline.v1.Empty
 }
 var file_leyline_v1_control_proto_depIdxs = []int32{
 	0,  // 0: leyline.v1.DeviceDescriptor.state:type_name -> leyline.v1.DeviceState
@@ -5040,79 +5071,81 @@ var file_leyline_v1_control_proto_depIdxs = []int32{
 	67, // 39: leyline.v1.Event.ai:type_name -> leyline.v1.AIState
 	68, // 40: leyline.v1.Event.usage:type_name -> leyline.v1.UsageLine
 	69, // 41: leyline.v1.Event.conversation:type_name -> leyline.v1.Conversation
-	70, // 42: leyline.v1.WriteRejected.error:type_name -> leyline.v1.ErrorDetail
-	71, // 43: leyline.v1.PlanRequest.decode:type_name -> leyline.v1.DecodeConfig
-	72, // 44: leyline.v1.PlanRequest.record:type_name -> leyline.v1.RecordConfig
-	73, // 45: leyline.v1.PlanRequest.scan:type_name -> leyline.v1.ScanConfig
-	74, // 46: leyline.v1.PlanRequest.monitor:type_name -> leyline.v1.MonitorConfig
-	31, // 47: leyline.v1.PlanRequest.retune:type_name -> leyline.v1.RetunePlan
-	33, // 48: leyline.v1.CapturePlan.share:type_name -> leyline.v1.PlanShare
-	34, // 49: leyline.v1.CapturePlan.create:type_name -> leyline.v1.PlanCreate
-	35, // 50: leyline.v1.CapturePlan.retune:type_name -> leyline.v1.PlanRetune
-	36, // 51: leyline.v1.CapturePlan.decline:type_name -> leyline.v1.PlanDecline
-	16, // 52: leyline.v1.PlanRetune.displaced:type_name -> leyline.v1.Claim
-	16, // 53: leyline.v1.PlanDecline.blocking:type_name -> leyline.v1.Claim
-	12, // 54: leyline.v1.ListDevicesResponse.devices:type_name -> leyline.v1.DeviceDescriptor
-	29, // 55: leyline.v1.GetStateRequest.scope:type_name -> leyline.v1.EventScope
-	12, // 56: leyline.v1.GetStateResponse.devices:type_name -> leyline.v1.DeviceDescriptor
-	15, // 57: leyline.v1.GetStateResponse.captures:type_name -> leyline.v1.Capture
-	20, // 58: leyline.v1.GetStateResponse.channels:type_name -> leyline.v1.Channel
-	21, // 59: leyline.v1.GetStateResponse.sinks:type_name -> leyline.v1.Sink
-	41, // 60: leyline.v1.GetStateResponse.daemon:type_name -> leyline.v1.DaemonInfo
-	66, // 61: leyline.v1.GetStateResponse.jobs:type_name -> leyline.v1.Job
-	42, // 62: leyline.v1.GetStateResponse.playbacks:type_name -> leyline.v1.Playback
-	67, // 63: leyline.v1.GetStateResponse.ai:type_name -> leyline.v1.AIState
-	68, // 64: leyline.v1.GetStateResponse.usage:type_name -> leyline.v1.UsageLine
-	69, // 65: leyline.v1.GetStateResponse.conversations:type_name -> leyline.v1.Conversation
-	62, // 66: leyline.v1.Playback.created_by:type_name -> leyline.v1.ClientInfo
-	11, // 67: leyline.v1.Playback.state:type_name -> leyline.v1.PlaybackState
-	64, // 68: leyline.v1.CreateChannelRequest.mode:type_name -> leyline.v1.DemodMode
-	21, // 69: leyline.v1.AttachSinkRequest.sink:type_name -> leyline.v1.Sink
-	55, // 70: leyline.v1.DeviceSource.file:type_name -> leyline.v1.FileSource
-	56, // 71: leyline.v1.DeviceSource.rtl_tcp:type_name -> leyline.v1.RtlTcpSource
-	54, // 72: leyline.v1.AttachDeviceRequest.source:type_name -> leyline.v1.DeviceSource
-	14, // 73: leyline.v1.DeviceDescriptor.FeaturesEntry.value:type_name -> leyline.v1.FeatureValue
-	37, // 74: leyline.v1.Control.ListDevices:input_type -> leyline.v1.ListDevicesRequest
-	29, // 75: leyline.v1.Control.WatchEvents:input_type -> leyline.v1.EventScope
-	39, // 76: leyline.v1.Control.GetState:input_type -> leyline.v1.GetStateRequest
-	46, // 77: leyline.v1.Control.CreateCapture:input_type -> leyline.v1.CreateCaptureRequest
-	47, // 78: leyline.v1.Control.DestroyCapture:input_type -> leyline.v1.DestroyCaptureRequest
-	48, // 79: leyline.v1.Control.CreateChannel:input_type -> leyline.v1.CreateChannelRequest
-	49, // 80: leyline.v1.Control.DestroyChannel:input_type -> leyline.v1.DestroyChannelRequest
-	50, // 81: leyline.v1.Control.AttachSink:input_type -> leyline.v1.AttachSinkRequest
-	51, // 82: leyline.v1.Control.DetachSink:input_type -> leyline.v1.DetachSinkRequest
-	43, // 83: leyline.v1.Control.StartPlayback:input_type -> leyline.v1.StartPlaybackRequest
-	44, // 84: leyline.v1.Control.StopPlayback:input_type -> leyline.v1.StopPlaybackRequest
-	45, // 85: leyline.v1.Control.SetPlaybackPaused:input_type -> leyline.v1.SetPlaybackPausedRequest
-	25, // 86: leyline.v1.Control.WriteParams:input_type -> leyline.v1.ParamWrite
-	57, // 87: leyline.v1.Control.AttachDevice:input_type -> leyline.v1.AttachDeviceRequest
-	58, // 88: leyline.v1.Control.DetachDevice:input_type -> leyline.v1.DetachDeviceRequest
-	52, // 89: leyline.v1.Control.AttachFileDevice:input_type -> leyline.v1.AttachFileDeviceRequest
-	53, // 90: leyline.v1.Control.DetachFileDevice:input_type -> leyline.v1.DetachFileDeviceRequest
-	30, // 91: leyline.v1.Control.Plan:input_type -> leyline.v1.PlanRequest
-	38, // 92: leyline.v1.Control.ListDevices:output_type -> leyline.v1.ListDevicesResponse
-	27, // 93: leyline.v1.Control.WatchEvents:output_type -> leyline.v1.Event
-	40, // 94: leyline.v1.Control.GetState:output_type -> leyline.v1.GetStateResponse
-	15, // 95: leyline.v1.Control.CreateCapture:output_type -> leyline.v1.Capture
-	75, // 96: leyline.v1.Control.DestroyCapture:output_type -> leyline.v1.Empty
-	20, // 97: leyline.v1.Control.CreateChannel:output_type -> leyline.v1.Channel
-	75, // 98: leyline.v1.Control.DestroyChannel:output_type -> leyline.v1.Empty
-	21, // 99: leyline.v1.Control.AttachSink:output_type -> leyline.v1.Sink
-	75, // 100: leyline.v1.Control.DetachSink:output_type -> leyline.v1.Empty
-	42, // 101: leyline.v1.Control.StartPlayback:output_type -> leyline.v1.Playback
-	75, // 102: leyline.v1.Control.StopPlayback:output_type -> leyline.v1.Empty
-	42, // 103: leyline.v1.Control.SetPlaybackPaused:output_type -> leyline.v1.Playback
-	26, // 104: leyline.v1.Control.WriteParams:output_type -> leyline.v1.WriteSummary
-	12, // 105: leyline.v1.Control.AttachDevice:output_type -> leyline.v1.DeviceDescriptor
-	75, // 106: leyline.v1.Control.DetachDevice:output_type -> leyline.v1.Empty
-	12, // 107: leyline.v1.Control.AttachFileDevice:output_type -> leyline.v1.DeviceDescriptor
-	75, // 108: leyline.v1.Control.DetachFileDevice:output_type -> leyline.v1.Empty
-	32, // 109: leyline.v1.Control.Plan:output_type -> leyline.v1.CapturePlan
-	92, // [92:110] is the sub-list for method output_type
-	74, // [74:92] is the sub-list for method input_type
-	74, // [74:74] is the sub-list for extension type_name
-	74, // [74:74] is the sub-list for extension extendee
-	0,  // [0:74] is the sub-list for field type_name
+	70, // 42: leyline.v1.Event.automation:type_name -> leyline.v1.Automation
+	71, // 43: leyline.v1.WriteRejected.error:type_name -> leyline.v1.ErrorDetail
+	72, // 44: leyline.v1.PlanRequest.decode:type_name -> leyline.v1.DecodeConfig
+	73, // 45: leyline.v1.PlanRequest.record:type_name -> leyline.v1.RecordConfig
+	74, // 46: leyline.v1.PlanRequest.scan:type_name -> leyline.v1.ScanConfig
+	75, // 47: leyline.v1.PlanRequest.monitor:type_name -> leyline.v1.MonitorConfig
+	31, // 48: leyline.v1.PlanRequest.retune:type_name -> leyline.v1.RetunePlan
+	33, // 49: leyline.v1.CapturePlan.share:type_name -> leyline.v1.PlanShare
+	34, // 50: leyline.v1.CapturePlan.create:type_name -> leyline.v1.PlanCreate
+	35, // 51: leyline.v1.CapturePlan.retune:type_name -> leyline.v1.PlanRetune
+	36, // 52: leyline.v1.CapturePlan.decline:type_name -> leyline.v1.PlanDecline
+	16, // 53: leyline.v1.PlanRetune.displaced:type_name -> leyline.v1.Claim
+	16, // 54: leyline.v1.PlanDecline.blocking:type_name -> leyline.v1.Claim
+	12, // 55: leyline.v1.ListDevicesResponse.devices:type_name -> leyline.v1.DeviceDescriptor
+	29, // 56: leyline.v1.GetStateRequest.scope:type_name -> leyline.v1.EventScope
+	12, // 57: leyline.v1.GetStateResponse.devices:type_name -> leyline.v1.DeviceDescriptor
+	15, // 58: leyline.v1.GetStateResponse.captures:type_name -> leyline.v1.Capture
+	20, // 59: leyline.v1.GetStateResponse.channels:type_name -> leyline.v1.Channel
+	21, // 60: leyline.v1.GetStateResponse.sinks:type_name -> leyline.v1.Sink
+	41, // 61: leyline.v1.GetStateResponse.daemon:type_name -> leyline.v1.DaemonInfo
+	66, // 62: leyline.v1.GetStateResponse.jobs:type_name -> leyline.v1.Job
+	42, // 63: leyline.v1.GetStateResponse.playbacks:type_name -> leyline.v1.Playback
+	67, // 64: leyline.v1.GetStateResponse.ai:type_name -> leyline.v1.AIState
+	68, // 65: leyline.v1.GetStateResponse.usage:type_name -> leyline.v1.UsageLine
+	69, // 66: leyline.v1.GetStateResponse.conversations:type_name -> leyline.v1.Conversation
+	70, // 67: leyline.v1.GetStateResponse.automations:type_name -> leyline.v1.Automation
+	62, // 68: leyline.v1.Playback.created_by:type_name -> leyline.v1.ClientInfo
+	11, // 69: leyline.v1.Playback.state:type_name -> leyline.v1.PlaybackState
+	64, // 70: leyline.v1.CreateChannelRequest.mode:type_name -> leyline.v1.DemodMode
+	21, // 71: leyline.v1.AttachSinkRequest.sink:type_name -> leyline.v1.Sink
+	55, // 72: leyline.v1.DeviceSource.file:type_name -> leyline.v1.FileSource
+	56, // 73: leyline.v1.DeviceSource.rtl_tcp:type_name -> leyline.v1.RtlTcpSource
+	54, // 74: leyline.v1.AttachDeviceRequest.source:type_name -> leyline.v1.DeviceSource
+	14, // 75: leyline.v1.DeviceDescriptor.FeaturesEntry.value:type_name -> leyline.v1.FeatureValue
+	37, // 76: leyline.v1.Control.ListDevices:input_type -> leyline.v1.ListDevicesRequest
+	29, // 77: leyline.v1.Control.WatchEvents:input_type -> leyline.v1.EventScope
+	39, // 78: leyline.v1.Control.GetState:input_type -> leyline.v1.GetStateRequest
+	46, // 79: leyline.v1.Control.CreateCapture:input_type -> leyline.v1.CreateCaptureRequest
+	47, // 80: leyline.v1.Control.DestroyCapture:input_type -> leyline.v1.DestroyCaptureRequest
+	48, // 81: leyline.v1.Control.CreateChannel:input_type -> leyline.v1.CreateChannelRequest
+	49, // 82: leyline.v1.Control.DestroyChannel:input_type -> leyline.v1.DestroyChannelRequest
+	50, // 83: leyline.v1.Control.AttachSink:input_type -> leyline.v1.AttachSinkRequest
+	51, // 84: leyline.v1.Control.DetachSink:input_type -> leyline.v1.DetachSinkRequest
+	43, // 85: leyline.v1.Control.StartPlayback:input_type -> leyline.v1.StartPlaybackRequest
+	44, // 86: leyline.v1.Control.StopPlayback:input_type -> leyline.v1.StopPlaybackRequest
+	45, // 87: leyline.v1.Control.SetPlaybackPaused:input_type -> leyline.v1.SetPlaybackPausedRequest
+	25, // 88: leyline.v1.Control.WriteParams:input_type -> leyline.v1.ParamWrite
+	57, // 89: leyline.v1.Control.AttachDevice:input_type -> leyline.v1.AttachDeviceRequest
+	58, // 90: leyline.v1.Control.DetachDevice:input_type -> leyline.v1.DetachDeviceRequest
+	52, // 91: leyline.v1.Control.AttachFileDevice:input_type -> leyline.v1.AttachFileDeviceRequest
+	53, // 92: leyline.v1.Control.DetachFileDevice:input_type -> leyline.v1.DetachFileDeviceRequest
+	30, // 93: leyline.v1.Control.Plan:input_type -> leyline.v1.PlanRequest
+	38, // 94: leyline.v1.Control.ListDevices:output_type -> leyline.v1.ListDevicesResponse
+	27, // 95: leyline.v1.Control.WatchEvents:output_type -> leyline.v1.Event
+	40, // 96: leyline.v1.Control.GetState:output_type -> leyline.v1.GetStateResponse
+	15, // 97: leyline.v1.Control.CreateCapture:output_type -> leyline.v1.Capture
+	76, // 98: leyline.v1.Control.DestroyCapture:output_type -> leyline.v1.Empty
+	20, // 99: leyline.v1.Control.CreateChannel:output_type -> leyline.v1.Channel
+	76, // 100: leyline.v1.Control.DestroyChannel:output_type -> leyline.v1.Empty
+	21, // 101: leyline.v1.Control.AttachSink:output_type -> leyline.v1.Sink
+	76, // 102: leyline.v1.Control.DetachSink:output_type -> leyline.v1.Empty
+	42, // 103: leyline.v1.Control.StartPlayback:output_type -> leyline.v1.Playback
+	76, // 104: leyline.v1.Control.StopPlayback:output_type -> leyline.v1.Empty
+	42, // 105: leyline.v1.Control.SetPlaybackPaused:output_type -> leyline.v1.Playback
+	26, // 106: leyline.v1.Control.WriteParams:output_type -> leyline.v1.WriteSummary
+	12, // 107: leyline.v1.Control.AttachDevice:output_type -> leyline.v1.DeviceDescriptor
+	76, // 108: leyline.v1.Control.DetachDevice:output_type -> leyline.v1.Empty
+	12, // 109: leyline.v1.Control.AttachFileDevice:output_type -> leyline.v1.DeviceDescriptor
+	76, // 110: leyline.v1.Control.DetachFileDevice:output_type -> leyline.v1.Empty
+	32, // 111: leyline.v1.Control.Plan:output_type -> leyline.v1.CapturePlan
+	94, // [94:112] is the sub-list for method output_type
+	76, // [76:94] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_leyline_v1_control_proto_init() }
@@ -5124,6 +5157,7 @@ func file_leyline_v1_control_proto_init() {
 	file_leyline_v1_jobs_proto_init()
 	file_leyline_v1_decode_proto_init()
 	file_leyline_v1_ai_proto_init()
+	file_leyline_v1_automation_proto_init()
 	file_leyline_v1_control_proto_msgTypes[2].OneofWrappers = []any{
 		(*FeatureValue_Flag)(nil),
 		(*FeatureValue_Integer)(nil),
@@ -5163,6 +5197,7 @@ func file_leyline_v1_control_proto_init() {
 		(*Event_Ai)(nil),
 		(*Event_Usage)(nil),
 		(*Event_Conversation)(nil),
+		(*Event_Automation)(nil),
 	}
 	file_leyline_v1_control_proto_msgTypes[17].OneofWrappers = []any{
 		(*EventScope_Daemon)(nil),
