@@ -291,7 +291,7 @@ actor AutomationStore {
             case .wake?:
                 Self.fold(event, into: &automation.pendingWake)
                 summaries.append("a wake for \(automation.conversationID)")
-            case nil:
+            default:
                 break
             }
         }
@@ -474,6 +474,7 @@ actor AutomationStore {
     static func origin(of when: Leyline_V1_AutomationTrigger) -> Leyline_V1_MessageOrigin {
         switch when.kind {
         case .schedule?, nil: return .scheduleWake
+        default: return .radioWake
         }
     }
 
@@ -526,7 +527,7 @@ actor AutomationStore {
                 guard wake.note.count <= maxNoteCharacters else {
                     throw EngineError.invalidArgument("a wake's note is longer than \(maxNoteCharacters) characters", target: "then")
                 }
-            case nil:
+            default:
                 throw EngineError.invalidArgument("the daemon cannot carry out this action; it knows wake", target: "then")
             }
         }
