@@ -4890,7 +4890,8 @@ final class AppSession {
     /// The Radio sidebar's automation rows at `now`: the active ones, then those that ended a
     /// few minutes ago (`AutomationRow.rows`).
     func automationRows(now: Date) -> [AutomationRow] {
-        AutomationRow.rows(state.automations, conversations: state.conversations, now: now)
+        AutomationRow.rows(
+            state.automations, conversations: state.conversations, now: daemonNow(now))
     }
 
     /// A row's stop: `CancelAutomation`, as `ley automations cancel` sends it. The row changes

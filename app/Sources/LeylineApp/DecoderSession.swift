@@ -62,7 +62,7 @@ final class DecoderSession {
     /// The decoder whose Notify Me… sheet is up, by manifest name, or nil. Presentation only.
     var watchFor: String?
     /// The clock the alerts and the expiry read, moved every `tickSeconds` while a page shows.
-    private(set) var now = Date()
+    private(set) var now = daemonNow()
     /// The daemon's plan for the selected decoder (`Control.Plan`), worded, with the request it
     /// answers; `placement(for:)` reads it.
     private(set) var plan: PlanAnswer?
@@ -190,7 +190,7 @@ final class DecoderSession {
         guard on != shown else { return }
         shown = on
         if on {
-            now = Date()
+            now = daemonNow()
             readManifests()
             if selectedName == nil, let first = listed.first { select(first.name) }
             if let name = selectedName, feeds[name] == nil { openFeed(name) }
@@ -386,7 +386,7 @@ final class DecoderSession {
         guard let daemon else { return }
         var q = Leyline_V1_RecordQuery()
         q.protocol = name
-        q.sinceNs = Int64((Date().timeIntervalSince1970 - DecoderPages.historySeconds) * 1e9)
+        q.sinceNs = Int64((daemonNow().timeIntervalSince1970 - DecoderPages.historySeconds) * 1e9)
         q.limit = UInt32(DecoderPages.logLimit)
         Task { [weak self] in
             do {
@@ -400,7 +400,7 @@ final class DecoderSession {
 
     private func landHistory(_ page: Leyline_V1_RecordPage, for name: String) {
         guard folds[name] != nil else { return }
-        let arrived = Date()
+        let arrived = daemonNow()
         let added = folds[name]!.landHistory(
             page.records.map { RecordEntry.dated($0, anchors: page.anchors, fallback: arrived) },
             truncated: page.truncated)
@@ -414,7 +414,7 @@ final class DecoderSession {
     /// One live record: dated through its capture's anchor, kept once, and folded in.
     private func land(_ r: Leyline_V1_DecodeRecord, for name: String) {
         let cap = captures.first { $0.captureID == r.time.captureID }
-        folds[name]?.landLive(RecordEntry.live(r, capture: cap, arrived: Date()))
+        folds[name]?.landLive(RecordEntry.live(r, capture: cap, arrived: daemonNow()))
     }
 
     /// Ages transmitters out by the manifest's `entity_silence_s`, but only while a job of the
@@ -437,7 +437,7 @@ final class DecoderSession {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Self.tickSeconds))
                 guard let self, !Task.isCancelled else { return }
-                self.now = Date()
+                self.now = daemonNow()
                 self.expire()
                 // A person's claim ends a minute after their last write with no event of its
                 // own, so the plan is asked for again on the clock too.

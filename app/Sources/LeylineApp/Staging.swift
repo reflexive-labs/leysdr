@@ -27,6 +27,16 @@ import SwiftUI
     /// change.
     let stagedLaunch = AppControl.isStaged()
 
+    /// Seconds from the Mac's clock to the daemon's: nonzero only in a staged run whose daemon
+    /// started at a scene's clock (`AppControl.wallClockOffset`, `leylined --wall-clock`). Read
+    /// once, as the daemon set its clock once, at its start.
+    let stagedClockOffset: TimeInterval = stagedLaunch ? AppControl.wallClockOffset() : 0
+
+    /// `date` on the daemon's clock, which its records and automations are dated by: the Mac's,
+    /// except in a staged run whose daemon starts at a scene's clock. A transmitter ages out and
+    /// an ended automation drops out against it, so a scene draws the same at any hour.
+    func daemonNow(_ date: Date = Date()) -> Date { date.addingTimeInterval(stagedClockOffset) }
+
     /// Whether the Decoders map is the staged run's plain canvas: in every staged run but one
     /// whose stage asks for MapKit's tiles (`real_map`).
     @MainActor
@@ -556,6 +566,9 @@ import SwiftUI
 #else
     /// Whether this launch is staged: never, in a build without the harness.
     let stagedLaunch = false
+
+    /// The daemon's clock is the Mac's in a build without the harness.
+    func daemonNow(_ date: Date = Date()) -> Date { date }
 
     /// The Decoders map is MapKit's in a build without the harness.
     @MainActor

@@ -43,6 +43,26 @@ public enum AppControl {
             || directory(environment: environment) != nil
     }
 
+    /// The variable naming the clock a staged run's daemon started at (`leylined --wall-clock`).
+    public static let wallClockKey = "LEYLINE_APP_WALL_CLOCK"
+
+    /// Seconds to add to the Mac's clock to read the daemon's dates as it does, in a staged run
+    /// whose daemon starts at a scene's `clock` (`HH:MM`, today): its automations' next and
+    /// ended times are on that clock. Zero when the variable is unset or not `HH:MM`.
+    public static func wallClockOffset(
+        environment: [String: String] = ProcessInfo.processInfo.environment, now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> TimeInterval {
+        guard let s = environment[wallClockKey] else { return 0 }
+        let parts = s.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ $0.count == 2 }),
+            let hour = Int(parts[0]), let minute = Int(parts[1]),
+            (0...23).contains(hour), (0...59).contains(minute),
+            let at = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: now)
+        else { return 0 }
+        return at.timeIntervalSince(now)
+    }
+
     /// Writes a temp file beside `url`, then rename(2), so a reader waiting for the file never
     /// sees half of it (`docs/dev/swift-style.md`, "Foundation on two platforms").
     public static func writeReplacing(_ data: Data, to url: URL) throws {

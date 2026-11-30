@@ -759,7 +759,7 @@ struct DecoderTable: View {
                 .foregroundStyle(Theme.inkMuted)
                 .frame(width: Theme.Layout.decoderTableTimeWidth, alignment: .leading)
                 .padding(.leading, Theme.Layout.decoderTableTimeGap)
-                .help("Heard \(DecoderPages.agoWords(Date().timeIntervalSince(e.lastHeard)))")
+                .help("Heard \(DecoderPages.agoWords(daemonNow().timeIntervalSince(e.lastHeard)))")
             Text(e.summary).font(Theme.Font.label).foregroundStyle(Theme.inkTertiary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)

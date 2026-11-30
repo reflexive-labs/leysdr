@@ -400,6 +400,11 @@ func startScene(ctx context.Context, o runOptions, in sceneSetup, run string) (*
 			pathEnv, "COLORTERM=truecolor", "LANG=en_US.UTF-8",
 		},
 	}
+	if in.clock != "" {
+		// The app reads the daemon's dates against the same clock (AppControl.wallClockOffset),
+		// so an automation's next and ended times are as far off as they are in the daemon.
+		sr.env = append(sr.env, "LEYLINE_APP_WALL_CLOCK="+in.clock)
+	}
 	if err := sr.setUp(ctx, o, in); err != nil {
 		sr.stop()
 		return nil, err

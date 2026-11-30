@@ -1195,7 +1195,11 @@ target, so a release build after a check recompiles the app's dependencies once.
 
 `LEYLINE_APP_STAGE` names a stage file, and the app then sets its window to it for the site's
 screenshots (`../plans/site-shots.md`, "App shots") and for check runs. `leyshots` writes the
-file. It holds JSON that `ShotStage` decodes, and every key is optional:
+file. A scene with a `clock` starts its daemon at that time today (`leylined --wall-clock`), and
+`leyshots` gives the app the same time in `LEYLINE_APP_WALL_CLOCK`: a staged app reads the
+daemon's dates against it (`daemonNow`), so a transmitter ages out and an ended automation drops
+out at the same point of a scene at any hour. The stage file holds JSON that `ShotStage` decodes,
+and every key is optional:
 
 | key | what the app does |
 |---|---|

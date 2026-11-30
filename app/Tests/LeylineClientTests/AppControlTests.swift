@@ -326,6 +326,21 @@ final class AppControlTests: XCTestCase {
         XCTAssertEqual(AppControl.directory(environment: ["LEYLINE_APP_CONTROL": "/c"]), "/c")
     }
 
+    func testTheWallClockMovesTheMacsClockToTheSceneTimeToday() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_764_448_800)  // 2025-11-29 20:40:00 UTC
+        let env = [AppControl.wallClockKey: "19:42"]
+        XCTAssertEqual(
+            AppControl.wallClockOffset(environment: env, now: now, calendar: cal), -58 * 60)
+        for bad in ["", "7:42", "24:00", "19:60", "noon"] {
+            XCTAssertEqual(
+                AppControl.wallClockOffset(
+                    environment: [AppControl.wallClockKey: bad], now: now, calendar: cal), 0, bad)
+        }
+        XCTAssertEqual(AppControl.wallClockOffset(environment: [:], now: now, calendar: cal), 0)
+    }
+
     func testOnlyCompleteLinesComeOut() {
         var lines = ControlLines()
         XCTAssertEqual(lines.append(Data(#"{"id":1,"cmd":"state"}"#.utf8)), [])
