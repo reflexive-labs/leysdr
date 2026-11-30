@@ -24,6 +24,11 @@ final class AutomationRadioTests: XCTestCase {
         SinkFactory.setSilenced(true)
     }
 
+    override func tearDown() {
+        SinkFactory.setSilenced(false)
+        super.tearDown()
+    }
+
     private func radioTiming() -> AutomationRuntime.Timing {
         var timing = AutomationRuntime.Timing()
         timing.retryAfter = .milliseconds(200)
