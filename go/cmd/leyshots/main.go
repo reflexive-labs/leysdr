@@ -257,6 +257,9 @@ func cmdCheck(ctx context.Context, args []string, stdout io.Writer) error {
 			fixtures: s.Fixtures, clock: s.Clock, bookmarks: f.Path(s.Bookmarks), steps: s.Steps,
 			sweepDwellMs: int(s.SweepDwell * 1000),
 		}
+		for _, h := range s.HeldRadios {
+			in.heldRadios = append(in.heldRadios, h.flag())
+		}
 		if s.AI != nil {
 			var err error
 			if in.ai, err = s.AI.stub(f.Path); err != nil {

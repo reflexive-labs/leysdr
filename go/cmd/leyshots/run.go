@@ -314,6 +314,8 @@ type sceneSetup struct {
 	ai *aiStub
 	// sweepDwellMs, when set, is the shortest dwell of a scan on a file radio (--file-scan-dwell).
 	sweepDwellMs int
+	// heldRadios are leylined --test-held-radio values: radios listed as held that never open.
+	heldRadios []string
 	// speech, when set, makes the daemon's speech decoder the scripted engine (speech.go).
 	speech *speechStub
 	// site is a site scene's daemon, started with --hide-test-decoders so its list leaves out the
@@ -378,7 +380,7 @@ func startScene(ctx context.Context, o runOptions, in sceneSetup, run string) (*
 		// working there; the channel still has its sink, so the app shows what it would.
 		Bin: o.leylined, Dir: run, Decoders: decoders, WallClock: in.clock, Label: "leyshots", Env: daemonEnv,
 		Unset: append(slices.Clone(aiEnvNames), speechScriptEnv), NoAudio: true, FileScanDwellMs: in.sweepDwellMs,
-		HideTestDecoders: in.site,
+		HideTestDecoders: in.site, HeldRadios: in.heldRadios,
 	})
 	if err != nil {
 		return nil, err

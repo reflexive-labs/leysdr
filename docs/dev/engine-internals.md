@@ -207,6 +207,16 @@ scan on any other driver keeps the dwell it asked for. `leyshots` passes it for 
 does (`Daemon.Config.listsTestOnly`); a job may still name one. `leyshots` passes it for every site
 scene, so a picture of the Decoders sidebar lists what a person's app lists.
 
+**Test radios that are held.** `leylined --no-hardware --test-held-radio SPEC` (repeatable, and
+hidden from `--help` because it is a test fixture) lists a radio that reads as another program's:
+`IN_USE` with `held_externally`, `held_by` and `held_by_pid`, as the registry marks a real dongle
+it cannot open. SPEC is `MODEL` (nobody named), `MODEL,self` (the daemon's own pid under the name
+`leylined`, the stale-handle case) or `MODEL,NAME,PID`. The radio (`HeldTestDevice`) refuses every
+open with the `DEVICE_BUSY` sentence a real held radio gets, and stays held whatever the registry
+decides. Its driver is `test-held` and it carries the `test_fixture` flag, and the daemon refuses
+the flag without `--no-hardware`, so a made-up radio is never listed beside real ones. `leyshots`
+passes one per entry of a check scene's `held_radios`.
+
 **Capture-owned index base.** Devices number samples per stream: `RTLTCPDevice`, the rtl-sdr
 callback and `FilePlaybackDevice` all restart at 0 on every `startStreaming`. The capture, not the
 device, owns the timeline. `CaptureDSPCore` keeps an `indexBase`; `expectNewAnchor()` (called by
