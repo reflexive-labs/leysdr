@@ -96,8 +96,14 @@ the plan did not name (so `ley notes show` and AU-5's `read_note` read through t
 `NOTE` in `Resources` for the list, `GetResource`, `ResolveLocalPath` and `DeleteResource`. A name
 is at most 64 characters before its extension and starts with a letter or a digit. `ley notes`
 also has `append` and `delete`, the mirrors of the two RPCs a person can call; the fake daemon
-keeps notes in memory. Still to do: the assistant's `write_note` and `read_note` (AU-5) and the
-panel's card with Open and Show in Finder (the app), with its app-check scene.
+keeps notes in memory. Still to do: the assistant's `write_note` and `read_note` (AU-5).
+
+The panel's card, done 2026-11-29 (`NoteCard.swift`, `NoteCardView` in `AssistantPanel.swift`):
+a `write_note` or `read_note` step that is done and did not fail carries the note's name, from
+the result's `name`, else the call's argument, and Open and Show in Finder, which find the file
+through `ResolveLocalPath` when drawn and again before acting; with no file on this Mac both are
+disabled with why. The check scene `assistant-note-card` needs AU-5's tools to call; until they
+land `NoteCardTests` hold the step-to-card rule.
 
 ### AU-2 `[x]` The automation store, schedules and the wake
 
@@ -169,7 +175,7 @@ Verify: engine tests of the fold against recorded detection sequences (the monit
 of each action against a file device, and of yield and resume; `ley monitor`'s tests unchanged
 in what they print.
 
-### AU-4 `[ ]` The list in the app
+### AU-4 `[x]` The list in the app
 
 - **Automations as rows in the Radio sidebar**, beside the running-decoder rows: name, what it
   waits for and does in a line, firings, last fired, and stop. A row whose woken turn is waiting
@@ -178,6 +184,21 @@ in what they print.
 
 Verify: an app-check scene with a schedule automation and a carrier one, firing, a waiting
 question, and stop.
+
+Done 2026-11-29 for schedules (`AutomationRows.swift`, `AutomationsView.swift`). The mirror holds
+`automations` as it holds jobs, each whole, and the Radio sidebar has an AUTOMATIONS section under
+the decoders' rows, absent with none; the plan's word is kept as its head, since the app already
+calls the decoders' rows by what they are. A row's line is `Every hour · wakes the assistant`,
+`Daily at 18:00 · …` or `Once at 14:30 · …`, its counts `fired 3 times, last 14:00 · next 15:00`,
+and a `when` or an action the app does not know yet (AU-3's) reads `On a radio event` and `takes
+an action` rather than going missing. A row whose conversation waits on a question in the turn it
+woke, or with its wake held behind one, says `waiting to ask you something` and opens the panel on
+that conversation. Decided here: an ended automation stays 5 minutes, dim, with why (`stopped by
+the app`, `ended: its time ran out`), then drops out; the daemon's 7 days stay `ley automations`'.
+The check scene `automations` makes one through the assistant's `create_automation` (AU-5), since
+`ley automations create` needs a conversation id a scene cannot know, and stops it; a carrier
+automation, a firing and a waiting question are `AutomationRowsTests`' until AU-3 and a scene that
+can wait for a wake.
 
 ### AU-5 `[ ]` The assistant's tools, the gate and the prompt
 
