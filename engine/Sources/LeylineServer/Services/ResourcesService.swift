@@ -4,8 +4,8 @@
 //
 // Every kind that has a store is answered, rather than one kind of the service: RECORDING from the
 // recordings store's manifests, RECORDS from the kept-decode store's sidecars, SCAN from the jobs
-// the daemon still remembers. SNAPSHOT and TRANSCRIPT return nothing until the jobs that make them
-// are built -- an empty list, not an error, because there are none.
+// the daemon still remembers, NOTE from the notes folder. SNAPSHOT and TRANSCRIPT return nothing
+// until the jobs that make them are built -- an empty list, not an error, because there are none.
 //
 // Samples are never streamed. `ResolveLocalPath` hands a client on this machine a path and it
 // opens the file (docs/design/data-planes.md, "no lossless network stream").
@@ -17,6 +17,7 @@ import LeylineProto
 
 struct ResourcesService: Leyline_V1_Resources.SimpleServiceProtocol {
     let jobs: JobStore
+    let notes: NoteStore
     /// Presence, not state: a client that only reads resources holds no stream, and without a
     /// touch on every call the session store reaps it.
     let store: SessionStore
@@ -35,6 +36,9 @@ struct ResourcesService: Leyline_V1_Resources.SimpleServiceProtocol {
         }
         if request.kind == .scan || request.kind == .unspecified {
             found.append(contentsOf: await scanResources())
+        }
+        if request.kind == .note || request.kind == .unspecified {
+            found.append(contentsOf: await notes.resources())
         }
         // Newest first, whichever store a resource came from.
         out.resources = found
@@ -62,6 +66,8 @@ struct ResourcesService: Leyline_V1_Resources.SimpleServiceProtocol {
                 throw ProtoMapping.rpcError(EngineError.scanNotFound(scanID))
             }
             return scanResource(scan)
+        case .note(let name):
+            return try await mapErrors { NoteStore.resource(try await notes.get(name)) }
         case .unknown:
             throw ProtoMapping.rpcError(EngineError.invalidArgument(
                 "\(request.uri) is not a resource uri; they look like ley://recordings/job_01J…", target: request.uri))
@@ -91,10 +97,14 @@ struct ResourcesService: Leyline_V1_Resources.SimpleServiceProtocol {
             var out = Leyline_V1_LocalPath()
             out.path = path
             return out
+        case .note(let name):
+            var out = Leyline_V1_LocalPath()
+            out.path = try await mapErrors { try await notes.localPath(name) }
+            return out
         case .scan, .unknown:
             // A scan lives in the daemon's memory, not on disk: there is no file to open.
             throw ProtoMapping.rpcError(EngineError.invalidArgument(
-                "\(request.uri) has no file on this machine; recordings and kept records do", target: request.uri))
+                "\(request.uri) has no file on this machine; recordings, kept records and notes do", target: request.uri))
         }
     }
 
@@ -133,11 +143,18 @@ struct ResourcesService: Leyline_V1_Resources.SimpleServiceProtocol {
             out.uri = "ley://recordings/\(jobID)"
             out.freedBytes = freed
             return out
+        case .note(let name):
+            // A note is the user's to delete: nothing else in the contract removes one.
+            var out = Leyline_V1_DeletedResource()
+            out.freedBytes = try await mapErrors { try await notes.delete(name) }
+            out.uri = NoteStore.uri(name)
+            return out
         case .records, .scan, .unknown:
             // Kept records have their own lifetime (docs/design/decoders.md) and a scan is in
-            // memory; only recordings are deleted through the contract in v1.
+            // memory; only recordings and notes are deleted through the contract in v1.
             throw ProtoMapping.rpcError(EngineError.invalidArgument(
-                "\(request.uri) is not a recording; only ley://recordings/<id> can be deleted", target: request.uri))
+                "\(request.uri) is not a recording or a note; only ley://recordings/<id> and ley://notes/<name> can be deleted",
+                target: request.uri))
         }
     }
 
@@ -193,6 +210,7 @@ enum ResourceURI {
     case recording(jobID: String, part: Int?)
     case records(jobID: String)
     case scan(String)
+    case note(String)
     case unknown
 
     init(_ uri: String) {
@@ -214,6 +232,8 @@ enum ResourceURI {
             self = .records(jobID: parts[1])
         case "scans" where parts.count == 2:
             self = .scan(parts[1])
+        case "notes" where parts.count == 2:
+            self = .note(parts[1])
         default:
             self = .unknown
         }

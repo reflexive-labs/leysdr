@@ -24,6 +24,7 @@ Adjusting:
   stop         Stop a channel, or everything on the radio (which frees it)
 
 Looking around:
+  automations  List the rules the daemon carries out on its own
   bands        List the bands ley recognises and their defaults
   bookmarks    List the frequencies you have kept
   decode       Run a decoder and print what it hears
@@ -35,6 +36,7 @@ Looking around:
   label        Give a transmitter a name you will recognise
   levels       Watch the audio level band by band
   monitor      Park on a band and log the transmissions on it
+  notes        List the notes the assistant and you have written
   phosphor     Show what is usually on a band, not just what is on it now
   presets      List the named frequencies tune accepts
   recordings   List the recordings the daemon has kept

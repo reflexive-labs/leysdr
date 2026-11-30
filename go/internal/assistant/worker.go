@@ -306,7 +306,10 @@ func (w *worker) serve(ctx context.Context) error {
 // runTurn answers one user message: model, tools, model, until the model ends the turn or the
 // user stops it.
 func (w *worker) runTurn(ctx context.Context, user *leylinev1.UserMessage) error {
-	w.takeUser(user.GetFrom())
+	// A wake was sent by nobody, so the sender the worker had stays the user's place.
+	if user.GetOrigin() == leylinev1.MessageOrigin_MESSAGE_ORIGIN_UNSPECIFIED {
+		w.takeUser(user.GetFrom())
+	}
 	turn := &leylinev1.Turn{TurnId: ReplyTurnID(user.GetTurnId()), Role: leylinev1.Role_ROLE_ASSISTANT, AtNs: time.Now().UnixNano()}
 	w.appendUser(Block{Type: "text", Text: user.GetText()})
 	if err := w.write(turn); err != nil {

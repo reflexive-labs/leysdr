@@ -147,6 +147,9 @@ const (
 	ResourceKind_SNAPSHOT                  ResourceKind = 3
 	ResourceKind_TRANSCRIPT                ResourceKind = 4
 	ResourceKind_RECORDS                   ResourceKind = 5 // ley://records/<job_id>, a kept decode job's records (decode.proto)
+	// ley://notes/<name>, a text file the assistant appends to (Notes, below). Its metadata
+	// carries: name, modified_at_ns. Added 2026-11-29 (docs/plans/automation.md, AU-1).
+	ResourceKind_NOTE ResourceKind = 6
 )
 
 // Enum value maps for ResourceKind.
@@ -158,6 +161,7 @@ var (
 		3: "SNAPSHOT",
 		4: "TRANSCRIPT",
 		5: "RECORDS",
+		6: "NOTE",
 	}
 	ResourceKind_value = map[string]int32{
 		"RESOURCE_KIND_UNSPECIFIED": 0,
@@ -166,6 +170,7 @@ var (
 		"SNAPSHOT":                  3,
 		"TRANSCRIPT":                4,
 		"RECORDS":                   5,
+		"NOTE":                      6,
 	}
 )
 
@@ -1277,6 +1282,232 @@ func (x *Resource) GetMetadata() map[string]string {
 	return nil
 }
 
+type Note struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // "gmrs-log.md"
+	Uri           string                 `protobuf:"bytes,2,opt,name=uri,proto3" json:"uri,omitempty"`   // ley://notes/gmrs-log.md
+	SizeBytes     uint64                 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	CreatedAtNs   int64                  `protobuf:"varint,4,opt,name=created_at_ns,json=createdAtNs,proto3" json:"created_at_ns,omitempty"`    // CLOCK_REALTIME
+	ModifiedAtNs  int64                  `protobuf:"varint,5,opt,name=modified_at_ns,json=modifiedAtNs,proto3" json:"modified_at_ns,omitempty"` // CLOCK_REALTIME of the last append
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Note) Reset() {
+	*x = Note{}
+	mi := &file_leyline_v1_jobs_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Note) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Note) ProtoMessage() {}
+
+func (x *Note) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_jobs_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Note.ProtoReflect.Descriptor instead.
+func (*Note) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Note) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Note) GetUri() string {
+	if x != nil {
+		return x.Uri
+	}
+	return ""
+}
+
+func (x *Note) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *Note) GetCreatedAtNs() int64 {
+	if x != nil {
+		return x.CreatedAtNs
+	}
+	return 0
+}
+
+func (x *Note) GetModifiedAtNs() int64 {
+	if x != nil {
+		return x.ModifiedAtNs
+	}
+	return 0
+}
+
+// Creates the note when it does not exist, then adds `text` to its end, followed by a newline
+// when it does not end in one. Empty text is INVALID_ARGUMENT.
+type AppendNoteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppendNoteRequest) Reset() {
+	*x = AppendNoteRequest{}
+	mi := &file_leyline_v1_jobs_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppendNoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppendNoteRequest) ProtoMessage() {}
+
+func (x *AppendNoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_jobs_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppendNoteRequest.ProtoReflect.Descriptor instead.
+func (*AppendNoteRequest) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AppendNoteRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AppendNoteRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type NoteRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NoteRef) Reset() {
+	*x = NoteRef{}
+	mi := &file_leyline_v1_jobs_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NoteRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NoteRef) ProtoMessage() {}
+
+func (x *NoteRef) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_jobs_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NoteRef.ProtoReflect.Descriptor instead.
+func (*NoteRef) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *NoteRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type NoteText struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          *Note                  `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"` // the whole file, as UTF-8; at most 1 MiB by the cap above
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NoteText) Reset() {
+	*x = NoteText{}
+	mi := &file_leyline_v1_jobs_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NoteText) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NoteText) ProtoMessage() {}
+
+func (x *NoteText) ProtoReflect() protoreflect.Message {
+	mi := &file_leyline_v1_jobs_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NoteText.ProtoReflect.Descriptor instead.
+func (*NoteText) Descriptor() ([]byte, []int) {
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *NoteText) GetNote() *Note {
+	if x != nil {
+		return x.Note
+	}
+	return nil
+}
+
+func (x *NoteText) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 type StartJobRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Config:
@@ -1293,7 +1524,7 @@ type StartJobRequest struct {
 
 func (x *StartJobRequest) Reset() {
 	*x = StartJobRequest{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[10]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1536,7 @@ func (x *StartJobRequest) String() string {
 func (*StartJobRequest) ProtoMessage() {}
 
 func (x *StartJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[10]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1549,7 @@ func (x *StartJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartJobRequest.ProtoReflect.Descriptor instead.
 func (*StartJobRequest) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{10}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *StartJobRequest) GetConfig() isStartJobRequest_Config {
@@ -1416,7 +1647,7 @@ type ListJobsRequest struct {
 
 func (x *ListJobsRequest) Reset() {
 	*x = ListJobsRequest{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[11]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1659,7 @@ func (x *ListJobsRequest) String() string {
 func (*ListJobsRequest) ProtoMessage() {}
 
 func (x *ListJobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[11]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1672,7 @@ func (x *ListJobsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobsRequest.ProtoReflect.Descriptor instead.
 func (*ListJobsRequest) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{11}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListJobsRequest) GetStates() []JobState {
@@ -1460,7 +1691,7 @@ type ListJobsResponse struct {
 
 func (x *ListJobsResponse) Reset() {
 	*x = ListJobsResponse{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[12]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1472,7 +1703,7 @@ func (x *ListJobsResponse) String() string {
 func (*ListJobsResponse) ProtoMessage() {}
 
 func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[12]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1485,7 +1716,7 @@ func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobsResponse.ProtoReflect.Descriptor instead.
 func (*ListJobsResponse) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{12}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListJobsResponse) GetJobs() []*Job {
@@ -1504,7 +1735,7 @@ type JobRef struct {
 
 func (x *JobRef) Reset() {
 	*x = JobRef{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[13]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1516,7 +1747,7 @@ func (x *JobRef) String() string {
 func (*JobRef) ProtoMessage() {}
 
 func (x *JobRef) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[13]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1529,7 +1760,7 @@ func (x *JobRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobRef.ProtoReflect.Descriptor instead.
 func (*JobRef) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{13}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *JobRef) GetJobId() string {
@@ -1549,7 +1780,7 @@ type TranscriptRequest struct {
 
 func (x *TranscriptRequest) Reset() {
 	*x = TranscriptRequest{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[14]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +1792,7 @@ func (x *TranscriptRequest) String() string {
 func (*TranscriptRequest) ProtoMessage() {}
 
 func (x *TranscriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[14]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +1805,7 @@ func (x *TranscriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptRequest.ProtoReflect.Descriptor instead.
 func (*TranscriptRequest) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{14}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TranscriptRequest) GetJobId() string {
@@ -1600,7 +1831,7 @@ type ScanRef struct {
 
 func (x *ScanRef) Reset() {
 	*x = ScanRef{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[15]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1612,7 +1843,7 @@ func (x *ScanRef) String() string {
 func (*ScanRef) ProtoMessage() {}
 
 func (x *ScanRef) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[15]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1625,7 +1856,7 @@ func (x *ScanRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanRef.ProtoReflect.Descriptor instead.
 func (*ScanRef) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{15}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ScanRef) GetScanId() string {
@@ -1645,7 +1876,7 @@ type ListResourcesRequest struct {
 
 func (x *ListResourcesRequest) Reset() {
 	*x = ListResourcesRequest{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[16]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1657,7 +1888,7 @@ func (x *ListResourcesRequest) String() string {
 func (*ListResourcesRequest) ProtoMessage() {}
 
 func (x *ListResourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[16]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1670,7 +1901,7 @@ func (x *ListResourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListResourcesRequest) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{16}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListResourcesRequest) GetKind() ResourceKind {
@@ -1696,7 +1927,7 @@ type ListResourcesResponse struct {
 
 func (x *ListResourcesResponse) Reset() {
 	*x = ListResourcesResponse{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[17]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1708,7 +1939,7 @@ func (x *ListResourcesResponse) String() string {
 func (*ListResourcesResponse) ProtoMessage() {}
 
 func (x *ListResourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[17]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1721,7 +1952,7 @@ func (x *ListResourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListResourcesResponse) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{17}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListResourcesResponse) GetResources() []*Resource {
@@ -1740,7 +1971,7 @@ type ResourceRef struct {
 
 func (x *ResourceRef) Reset() {
 	*x = ResourceRef{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[18]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1752,7 +1983,7 @@ func (x *ResourceRef) String() string {
 func (*ResourceRef) ProtoMessage() {}
 
 func (x *ResourceRef) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[18]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1765,7 +1996,7 @@ func (x *ResourceRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceRef.ProtoReflect.Descriptor instead.
 func (*ResourceRef) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{18}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ResourceRef) GetUri() string {
@@ -1784,7 +2015,7 @@ type LocalPath struct {
 
 func (x *LocalPath) Reset() {
 	*x = LocalPath{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[19]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1796,7 +2027,7 @@ func (x *LocalPath) String() string {
 func (*LocalPath) ProtoMessage() {}
 
 func (x *LocalPath) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[19]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1809,7 +2040,7 @@ func (x *LocalPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalPath.ProtoReflect.Descriptor instead.
 func (*LocalPath) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{19}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *LocalPath) GetPath() string {
@@ -1829,7 +2060,7 @@ type DeletedResource struct {
 
 func (x *DeletedResource) Reset() {
 	*x = DeletedResource{}
-	mi := &file_leyline_v1_jobs_proto_msgTypes[20]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1841,7 +2072,7 @@ func (x *DeletedResource) String() string {
 func (*DeletedResource) ProtoMessage() {}
 
 func (x *DeletedResource) ProtoReflect() protoreflect.Message {
-	mi := &file_leyline_v1_jobs_proto_msgTypes[20]
+	mi := &file_leyline_v1_jobs_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1854,7 +2085,7 @@ func (x *DeletedResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletedResource.ProtoReflect.Descriptor instead.
 func (*DeletedResource) Descriptor() ([]byte, []int) {
-	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{20}
+	return file_leyline_v1_jobs_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeletedResource) GetUri() string {
@@ -1976,7 +2207,22 @@ const file_leyline_v1_jobs_proto_rawDesc = "" +
 	"\bmetadata\x18\x06 \x03(\v2\".leyline.v1.Resource.MetadataEntryR\bmetadata\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x99\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x95\x01\n" +
+	"\x04Note\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12\"\n" +
+	"\rcreated_at_ns\x18\x04 \x01(\x03R\vcreatedAtNs\x12$\n" +
+	"\x0emodified_at_ns\x18\x05 \x01(\x03R\fmodifiedAtNs\";\n" +
+	"\x11AppendNoteRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\x1d\n" +
+	"\aNoteRef\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"D\n" +
+	"\bNoteText\x12$\n" +
+	"\x04note\x18\x01 \x01(\v2\x10.leyline.v1.NoteR\x04note\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\x99\x02\n" +
 	"\x0fStartJobRequest\x12/\n" +
 	"\x05watch\x18\x01 \x01(\v2\x17.leyline.v1.WatchConfigH\x00R\x05watch\x12,\n" +
 	"\x04scan\x18\x02 \x01(\v2\x16.leyline.v1.ScanConfigH\x00R\x04scan\x122\n" +
@@ -2023,7 +2269,7 @@ const file_leyline_v1_jobs_proto_rawDesc = "" +
 	"RecordGate\x12\x1b\n" +
 	"\x17RECORD_GATE_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04NONE\x10\x01\x12\v\n" +
-	"\aSQUELCH\x10\x02*q\n" +
+	"\aSQUELCH\x10\x02*{\n" +
 	"\fResourceKind\x12\x1d\n" +
 	"\x19RESOURCE_KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tRECORDING\x10\x01\x12\b\n" +
@@ -2031,7 +2277,8 @@ const file_leyline_v1_jobs_proto_rawDesc = "" +
 	"\bSNAPSHOT\x10\x03\x12\x0e\n" +
 	"\n" +
 	"TRANSCRIPT\x10\x04\x12\v\n" +
-	"\aRECORDS\x10\x052\xe2\x02\n" +
+	"\aRECORDS\x10\x05\x12\b\n" +
+	"\x04NOTE\x10\x062\xe2\x02\n" +
 	"\x04Jobs\x128\n" +
 	"\bStartJob\x12\x1b.leyline.v1.StartJobRequest\x1a\x0f.leyline.v1.Job\x12E\n" +
 	"\bListJobs\x12\x1b.leyline.v1.ListJobsRequest\x1a\x1c.leyline.v1.ListJobsResponse\x12-\n" +
@@ -2043,7 +2290,11 @@ const file_leyline_v1_jobs_proto_rawDesc = "" +
 	"\rListResources\x12 .leyline.v1.ListResourcesRequest\x1a!.leyline.v1.ListResourcesResponse\x12<\n" +
 	"\vGetResource\x12\x17.leyline.v1.ResourceRef\x1a\x14.leyline.v1.Resource\x12B\n" +
 	"\x10ResolveLocalPath\x12\x17.leyline.v1.ResourceRef\x1a\x15.leyline.v1.LocalPath\x12F\n" +
-	"\x0eDeleteResource\x12\x17.leyline.v1.ResourceRef\x1a\x1b.leyline.v1.DeletedResourceB>Z<github.com/reflexive-labs/leysdr/go/gen/leyline/v1;leylinev1b\x06proto3"
+	"\x0eDeleteResource\x12\x17.leyline.v1.ResourceRef\x1a\x1b.leyline.v1.DeletedResource2}\n" +
+	"\x05Notes\x12=\n" +
+	"\n" +
+	"AppendNote\x12\x1d.leyline.v1.AppendNoteRequest\x1a\x10.leyline.v1.Note\x125\n" +
+	"\bReadNote\x12\x13.leyline.v1.NoteRef\x1a\x14.leyline.v1.NoteTextB>Z<github.com/reflexive-labs/leysdr/go/gen/leyline/v1;leylinev1b\x06proto3"
 
 var (
 	file_leyline_v1_jobs_proto_rawDescOnce sync.Once
@@ -2058,7 +2309,7 @@ func file_leyline_v1_jobs_proto_rawDescGZIP() []byte {
 }
 
 var file_leyline_v1_jobs_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_leyline_v1_jobs_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_leyline_v1_jobs_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_leyline_v1_jobs_proto_goTypes = []any{
 	(JobState)(0),                 // 0: leyline.v1.JobState
 	(RecordGate)(0),               // 1: leyline.v1.RecordGate
@@ -2073,97 +2324,106 @@ var file_leyline_v1_jobs_proto_goTypes = []any{
 	(*Scan)(nil),                  // 10: leyline.v1.Scan
 	(*NoiseFloorSegment)(nil),     // 11: leyline.v1.NoiseFloorSegment
 	(*Resource)(nil),              // 12: leyline.v1.Resource
-	(*StartJobRequest)(nil),       // 13: leyline.v1.StartJobRequest
-	(*ListJobsRequest)(nil),       // 14: leyline.v1.ListJobsRequest
-	(*ListJobsResponse)(nil),      // 15: leyline.v1.ListJobsResponse
-	(*JobRef)(nil),                // 16: leyline.v1.JobRef
-	(*TranscriptRequest)(nil),     // 17: leyline.v1.TranscriptRequest
-	(*ScanRef)(nil),               // 18: leyline.v1.ScanRef
-	(*ListResourcesRequest)(nil),  // 19: leyline.v1.ListResourcesRequest
-	(*ListResourcesResponse)(nil), // 20: leyline.v1.ListResourcesResponse
-	(*ResourceRef)(nil),           // 21: leyline.v1.ResourceRef
-	(*LocalPath)(nil),             // 22: leyline.v1.LocalPath
-	(*DeletedResource)(nil),       // 23: leyline.v1.DeletedResource
-	nil,                           // 24: leyline.v1.Resource.MetadataEntry
-	nil,                           // 25: leyline.v1.ListResourcesRequest.MetadataFilterEntry
-	(*ClientInfo)(nil),            // 26: leyline.v1.ClientInfo
-	(*DecodeConfig)(nil),          // 27: leyline.v1.DecodeConfig
-	(*ErrorDetail)(nil),           // 28: leyline.v1.ErrorDetail
-	(DemodMode)(0),                // 29: leyline.v1.DemodMode
-	(*FrequencyRange)(nil),        // 30: leyline.v1.FrequencyRange
-	(*GainWrite)(nil),             // 31: leyline.v1.GainWrite
-	(*SampleTime)(nil),            // 32: leyline.v1.SampleTime
-	(*Gap)(nil),                   // 33: leyline.v1.Gap
-	(*Detection)(nil),             // 34: leyline.v1.Detection
-	(*GainState)(nil),             // 35: leyline.v1.GainState
-	(*StreamPosition)(nil),        // 36: leyline.v1.StreamPosition
+	(*Note)(nil),                  // 13: leyline.v1.Note
+	(*AppendNoteRequest)(nil),     // 14: leyline.v1.AppendNoteRequest
+	(*NoteRef)(nil),               // 15: leyline.v1.NoteRef
+	(*NoteText)(nil),              // 16: leyline.v1.NoteText
+	(*StartJobRequest)(nil),       // 17: leyline.v1.StartJobRequest
+	(*ListJobsRequest)(nil),       // 18: leyline.v1.ListJobsRequest
+	(*ListJobsResponse)(nil),      // 19: leyline.v1.ListJobsResponse
+	(*JobRef)(nil),                // 20: leyline.v1.JobRef
+	(*TranscriptRequest)(nil),     // 21: leyline.v1.TranscriptRequest
+	(*ScanRef)(nil),               // 22: leyline.v1.ScanRef
+	(*ListResourcesRequest)(nil),  // 23: leyline.v1.ListResourcesRequest
+	(*ListResourcesResponse)(nil), // 24: leyline.v1.ListResourcesResponse
+	(*ResourceRef)(nil),           // 25: leyline.v1.ResourceRef
+	(*LocalPath)(nil),             // 26: leyline.v1.LocalPath
+	(*DeletedResource)(nil),       // 27: leyline.v1.DeletedResource
+	nil,                           // 28: leyline.v1.Resource.MetadataEntry
+	nil,                           // 29: leyline.v1.ListResourcesRequest.MetadataFilterEntry
+	(*ClientInfo)(nil),            // 30: leyline.v1.ClientInfo
+	(*DecodeConfig)(nil),          // 31: leyline.v1.DecodeConfig
+	(*ErrorDetail)(nil),           // 32: leyline.v1.ErrorDetail
+	(DemodMode)(0),                // 33: leyline.v1.DemodMode
+	(*FrequencyRange)(nil),        // 34: leyline.v1.FrequencyRange
+	(*GainWrite)(nil),             // 35: leyline.v1.GainWrite
+	(*SampleTime)(nil),            // 36: leyline.v1.SampleTime
+	(*Gap)(nil),                   // 37: leyline.v1.Gap
+	(*Detection)(nil),             // 38: leyline.v1.Detection
+	(*GainState)(nil),             // 39: leyline.v1.GainState
+	(*StreamPosition)(nil),        // 40: leyline.v1.StreamPosition
 }
 var file_leyline_v1_jobs_proto_depIdxs = []int32{
 	0,  // 0: leyline.v1.Job.state:type_name -> leyline.v1.JobState
-	26, // 1: leyline.v1.Job.created_by:type_name -> leyline.v1.ClientInfo
+	30, // 1: leyline.v1.Job.created_by:type_name -> leyline.v1.ClientInfo
 	4,  // 2: leyline.v1.Job.watch:type_name -> leyline.v1.WatchConfig
 	5,  // 3: leyline.v1.Job.scan:type_name -> leyline.v1.ScanConfig
 	6,  // 4: leyline.v1.Job.record:type_name -> leyline.v1.RecordConfig
-	27, // 5: leyline.v1.Job.decode:type_name -> leyline.v1.DecodeConfig
+	31, // 5: leyline.v1.Job.decode:type_name -> leyline.v1.DecodeConfig
 	7,  // 6: leyline.v1.Job.monitor:type_name -> leyline.v1.MonitorConfig
-	28, // 7: leyline.v1.Job.error:type_name -> leyline.v1.ErrorDetail
-	29, // 8: leyline.v1.WatchConfig.mode:type_name -> leyline.v1.DemodMode
-	30, // 9: leyline.v1.ScanConfig.range:type_name -> leyline.v1.FrequencyRange
-	31, // 10: leyline.v1.ScanConfig.gain:type_name -> leyline.v1.GainWrite
-	31, // 11: leyline.v1.ScanConfig.gains:type_name -> leyline.v1.GainWrite
-	29, // 12: leyline.v1.RecordConfig.mode:type_name -> leyline.v1.DemodMode
-	31, // 13: leyline.v1.RecordConfig.gain:type_name -> leyline.v1.GainWrite
+	32, // 7: leyline.v1.Job.error:type_name -> leyline.v1.ErrorDetail
+	33, // 8: leyline.v1.WatchConfig.mode:type_name -> leyline.v1.DemodMode
+	34, // 9: leyline.v1.ScanConfig.range:type_name -> leyline.v1.FrequencyRange
+	35, // 10: leyline.v1.ScanConfig.gain:type_name -> leyline.v1.GainWrite
+	35, // 11: leyline.v1.ScanConfig.gains:type_name -> leyline.v1.GainWrite
+	33, // 12: leyline.v1.RecordConfig.mode:type_name -> leyline.v1.DemodMode
+	35, // 13: leyline.v1.RecordConfig.gain:type_name -> leyline.v1.GainWrite
 	1,  // 14: leyline.v1.RecordConfig.gate:type_name -> leyline.v1.RecordGate
-	31, // 15: leyline.v1.RecordConfig.gains:type_name -> leyline.v1.GainWrite
-	30, // 16: leyline.v1.MonitorConfig.range:type_name -> leyline.v1.FrequencyRange
-	32, // 17: leyline.v1.ActivitySegment.start:type_name -> leyline.v1.SampleTime
-	32, // 18: leyline.v1.ActivitySegment.end:type_name -> leyline.v1.SampleTime
+	35, // 15: leyline.v1.RecordConfig.gains:type_name -> leyline.v1.GainWrite
+	34, // 16: leyline.v1.MonitorConfig.range:type_name -> leyline.v1.FrequencyRange
+	36, // 17: leyline.v1.ActivitySegment.start:type_name -> leyline.v1.SampleTime
+	36, // 18: leyline.v1.ActivitySegment.end:type_name -> leyline.v1.SampleTime
 	8,  // 19: leyline.v1.Transcript.segments:type_name -> leyline.v1.ActivitySegment
-	33, // 20: leyline.v1.Transcript.coverage_gaps:type_name -> leyline.v1.Gap
+	37, // 20: leyline.v1.Transcript.coverage_gaps:type_name -> leyline.v1.Gap
 	5,  // 21: leyline.v1.Scan.config:type_name -> leyline.v1.ScanConfig
-	34, // 22: leyline.v1.Scan.detections:type_name -> leyline.v1.Detection
+	38, // 22: leyline.v1.Scan.detections:type_name -> leyline.v1.Detection
 	11, // 23: leyline.v1.Scan.noise_floor:type_name -> leyline.v1.NoiseFloorSegment
-	35, // 24: leyline.v1.Scan.gains:type_name -> leyline.v1.GainState
-	30, // 25: leyline.v1.Scan.covered:type_name -> leyline.v1.FrequencyRange
-	30, // 26: leyline.v1.NoiseFloorSegment.range:type_name -> leyline.v1.FrequencyRange
+	39, // 24: leyline.v1.Scan.gains:type_name -> leyline.v1.GainState
+	34, // 25: leyline.v1.Scan.covered:type_name -> leyline.v1.FrequencyRange
+	34, // 26: leyline.v1.NoiseFloorSegment.range:type_name -> leyline.v1.FrequencyRange
 	2,  // 27: leyline.v1.Resource.kind:type_name -> leyline.v1.ResourceKind
-	24, // 28: leyline.v1.Resource.metadata:type_name -> leyline.v1.Resource.MetadataEntry
-	4,  // 29: leyline.v1.StartJobRequest.watch:type_name -> leyline.v1.WatchConfig
-	5,  // 30: leyline.v1.StartJobRequest.scan:type_name -> leyline.v1.ScanConfig
-	6,  // 31: leyline.v1.StartJobRequest.record:type_name -> leyline.v1.RecordConfig
-	27, // 32: leyline.v1.StartJobRequest.decode:type_name -> leyline.v1.DecodeConfig
-	7,  // 33: leyline.v1.StartJobRequest.monitor:type_name -> leyline.v1.MonitorConfig
-	0,  // 34: leyline.v1.ListJobsRequest.states:type_name -> leyline.v1.JobState
-	3,  // 35: leyline.v1.ListJobsResponse.jobs:type_name -> leyline.v1.Job
-	36, // 36: leyline.v1.TranscriptRequest.from:type_name -> leyline.v1.StreamPosition
-	2,  // 37: leyline.v1.ListResourcesRequest.kind:type_name -> leyline.v1.ResourceKind
-	25, // 38: leyline.v1.ListResourcesRequest.metadata_filter:type_name -> leyline.v1.ListResourcesRequest.MetadataFilterEntry
-	12, // 39: leyline.v1.ListResourcesResponse.resources:type_name -> leyline.v1.Resource
-	13, // 40: leyline.v1.Jobs.StartJob:input_type -> leyline.v1.StartJobRequest
-	14, // 41: leyline.v1.Jobs.ListJobs:input_type -> leyline.v1.ListJobsRequest
-	16, // 42: leyline.v1.Jobs.GetJob:input_type -> leyline.v1.JobRef
-	16, // 43: leyline.v1.Jobs.CancelJob:input_type -> leyline.v1.JobRef
-	17, // 44: leyline.v1.Jobs.GetTranscript:input_type -> leyline.v1.TranscriptRequest
-	18, // 45: leyline.v1.Jobs.GetScan:input_type -> leyline.v1.ScanRef
-	19, // 46: leyline.v1.Resources.ListResources:input_type -> leyline.v1.ListResourcesRequest
-	21, // 47: leyline.v1.Resources.GetResource:input_type -> leyline.v1.ResourceRef
-	21, // 48: leyline.v1.Resources.ResolveLocalPath:input_type -> leyline.v1.ResourceRef
-	21, // 49: leyline.v1.Resources.DeleteResource:input_type -> leyline.v1.ResourceRef
-	3,  // 50: leyline.v1.Jobs.StartJob:output_type -> leyline.v1.Job
-	15, // 51: leyline.v1.Jobs.ListJobs:output_type -> leyline.v1.ListJobsResponse
-	3,  // 52: leyline.v1.Jobs.GetJob:output_type -> leyline.v1.Job
-	3,  // 53: leyline.v1.Jobs.CancelJob:output_type -> leyline.v1.Job
-	9,  // 54: leyline.v1.Jobs.GetTranscript:output_type -> leyline.v1.Transcript
-	10, // 55: leyline.v1.Jobs.GetScan:output_type -> leyline.v1.Scan
-	20, // 56: leyline.v1.Resources.ListResources:output_type -> leyline.v1.ListResourcesResponse
-	12, // 57: leyline.v1.Resources.GetResource:output_type -> leyline.v1.Resource
-	22, // 58: leyline.v1.Resources.ResolveLocalPath:output_type -> leyline.v1.LocalPath
-	23, // 59: leyline.v1.Resources.DeleteResource:output_type -> leyline.v1.DeletedResource
-	50, // [50:60] is the sub-list for method output_type
-	40, // [40:50] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	28, // 28: leyline.v1.Resource.metadata:type_name -> leyline.v1.Resource.MetadataEntry
+	13, // 29: leyline.v1.NoteText.note:type_name -> leyline.v1.Note
+	4,  // 30: leyline.v1.StartJobRequest.watch:type_name -> leyline.v1.WatchConfig
+	5,  // 31: leyline.v1.StartJobRequest.scan:type_name -> leyline.v1.ScanConfig
+	6,  // 32: leyline.v1.StartJobRequest.record:type_name -> leyline.v1.RecordConfig
+	31, // 33: leyline.v1.StartJobRequest.decode:type_name -> leyline.v1.DecodeConfig
+	7,  // 34: leyline.v1.StartJobRequest.monitor:type_name -> leyline.v1.MonitorConfig
+	0,  // 35: leyline.v1.ListJobsRequest.states:type_name -> leyline.v1.JobState
+	3,  // 36: leyline.v1.ListJobsResponse.jobs:type_name -> leyline.v1.Job
+	40, // 37: leyline.v1.TranscriptRequest.from:type_name -> leyline.v1.StreamPosition
+	2,  // 38: leyline.v1.ListResourcesRequest.kind:type_name -> leyline.v1.ResourceKind
+	29, // 39: leyline.v1.ListResourcesRequest.metadata_filter:type_name -> leyline.v1.ListResourcesRequest.MetadataFilterEntry
+	12, // 40: leyline.v1.ListResourcesResponse.resources:type_name -> leyline.v1.Resource
+	17, // 41: leyline.v1.Jobs.StartJob:input_type -> leyline.v1.StartJobRequest
+	18, // 42: leyline.v1.Jobs.ListJobs:input_type -> leyline.v1.ListJobsRequest
+	20, // 43: leyline.v1.Jobs.GetJob:input_type -> leyline.v1.JobRef
+	20, // 44: leyline.v1.Jobs.CancelJob:input_type -> leyline.v1.JobRef
+	21, // 45: leyline.v1.Jobs.GetTranscript:input_type -> leyline.v1.TranscriptRequest
+	22, // 46: leyline.v1.Jobs.GetScan:input_type -> leyline.v1.ScanRef
+	23, // 47: leyline.v1.Resources.ListResources:input_type -> leyline.v1.ListResourcesRequest
+	25, // 48: leyline.v1.Resources.GetResource:input_type -> leyline.v1.ResourceRef
+	25, // 49: leyline.v1.Resources.ResolveLocalPath:input_type -> leyline.v1.ResourceRef
+	25, // 50: leyline.v1.Resources.DeleteResource:input_type -> leyline.v1.ResourceRef
+	14, // 51: leyline.v1.Notes.AppendNote:input_type -> leyline.v1.AppendNoteRequest
+	15, // 52: leyline.v1.Notes.ReadNote:input_type -> leyline.v1.NoteRef
+	3,  // 53: leyline.v1.Jobs.StartJob:output_type -> leyline.v1.Job
+	19, // 54: leyline.v1.Jobs.ListJobs:output_type -> leyline.v1.ListJobsResponse
+	3,  // 55: leyline.v1.Jobs.GetJob:output_type -> leyline.v1.Job
+	3,  // 56: leyline.v1.Jobs.CancelJob:output_type -> leyline.v1.Job
+	9,  // 57: leyline.v1.Jobs.GetTranscript:output_type -> leyline.v1.Transcript
+	10, // 58: leyline.v1.Jobs.GetScan:output_type -> leyline.v1.Scan
+	24, // 59: leyline.v1.Resources.ListResources:output_type -> leyline.v1.ListResourcesResponse
+	12, // 60: leyline.v1.Resources.GetResource:output_type -> leyline.v1.Resource
+	26, // 61: leyline.v1.Resources.ResolveLocalPath:output_type -> leyline.v1.LocalPath
+	27, // 62: leyline.v1.Resources.DeleteResource:output_type -> leyline.v1.DeletedResource
+	13, // 63: leyline.v1.Notes.AppendNote:output_type -> leyline.v1.Note
+	16, // 64: leyline.v1.Notes.ReadNote:output_type -> leyline.v1.NoteText
+	53, // [53:65] is the sub-list for method output_type
+	41, // [41:53] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_leyline_v1_jobs_proto_init() }
@@ -2185,7 +2445,7 @@ func file_leyline_v1_jobs_proto_init() {
 		(*ScanConfig_Once)(nil),
 		(*ScanConfig_Recurring)(nil),
 	}
-	file_leyline_v1_jobs_proto_msgTypes[10].OneofWrappers = []any{
+	file_leyline_v1_jobs_proto_msgTypes[14].OneofWrappers = []any{
 		(*StartJobRequest_Watch)(nil),
 		(*StartJobRequest_Scan)(nil),
 		(*StartJobRequest_Record)(nil),
@@ -2198,9 +2458,9 @@ func file_leyline_v1_jobs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_leyline_v1_jobs_proto_rawDesc), len(file_leyline_v1_jobs_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   23,
+			NumMessages:   27,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_leyline_v1_jobs_proto_goTypes,
 		DependencyIndexes: file_leyline_v1_jobs_proto_depIdxs,

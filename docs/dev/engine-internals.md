@@ -59,8 +59,10 @@ engine/                       SwiftPM package (macOS 26+, Swift 6 toolchain, Swi
 │   │                         restart repair), PlaybackEngine + WAVReader (playing a recording back
 │   │                         through the daemon's own audio device)
 │   ├── Services/             Control, Telemetry, Bulk, Jobs (scan, monitor, decode and record
-│   │                         implemented; watch UNIMPLEMENTED), Decoders, Resources, Credentials,
-│   │                         Usage, Assistant
+│   │                         implemented; watch UNIMPLEMENTED), Decoders, Resources, Notes,
+│   │                         Credentials, Usage, Assistant, Automations
+│   ├── Notes/                NoteStore (`<data>/notes`, append only)
+│   ├── Automations/          AutomationStore (automations.json, the tick, the wake queue)
 │   ├── AI/                   SecretStore (keychain or key file), CredentialStore (ai.json),
 │   │                         WorkerProcess (`ley worker check`), Ledger (usage.jsonl), UsageRecorder,
 │   │                         ConversationStore (the assistant's conversations), AssistantWorker
@@ -1053,6 +1055,77 @@ next daemon's load. An unknown `conversation_id` (never known, deleted, or past 
 `leyline.assistant.<conversation id>` with the key replaced; the store's own lines are
 `leyline.assistant`.
 
+### Automations
+
+An automation (`automation.proto`) is a rule the daemon keeps and carries out itself, with nobody
+connected: a `when`, a `then` and two limits. `AutomationStore` holds them and `Automations`
+(`AutomationsService`) maps the four RPCs onto it. Today the only `when` is a `Schedule` and the
+only `then` is a wake; AU-3 adds the radio's events and the other actions as further members of
+`AutomationTrigger` and `AutomationAction` (`docs/plans/automation.md`).
+
+`CreateAutomation` checks everything before it keeps anything, `INVALID_ARGUMENT` unless said: a
+name of 1 to 100 characters; a schedule that is `once_at_ns` in the future and before the expiry,
+`every_ms` of at least 60000 and shorter than the automation lasts, or `daily_at_minute` under
+1440; at least one action and at most one wake, whose note is at most 4000 characters; a
+`conversation_id` the daemon keeps, `FAILED_PRECONDITION` when it has ended or failed or already
+holds 8 active automations; `lasts_ms` at most 7 days. `lasts_ms` 0 is 24 hours and `max_firings`
+0 is 100. An automation is `auto_<ulid>`, `ACTIVE`, with `next_fire_at_ns` set: `once_at_ns`, the
+creation plus `every_ms`, or the next such local minute (`Calendar.nextDate`, so a daylight-saving
+change keeps the wall-clock time). `CancelAutomation` ends one `CANCELLED` (`ended.by` is the
+client) and drops a wake that waits; an ended one is returned as it is. An unknown id is
+`INVALID_ARGUMENT`.
+
+A tick, once a second (`AutomationStore.Timing`, which a test gives its own clock and no tick, then
+calls `tick()`), does four things in order. An `ACTIVE` automation at or past `expires_at_ns` ends
+`COMPLETED`, `EXPIRED`, without firing. One whose `next_fire_at_ns` has come fires: `firings` and
+`last_fired_at_ns` move, each wake action folds an `AutomationEvent` ("the schedule fired (every
+1 h)") into `pending_wake`, and the next time is worked out; a once schedule then ends `COMPLETED`,
+`ONCE`, and one at `max_firings` ends `COMPLETED`, `MAX_FIRINGS`. A firing more than a minute after
+it was due says it was late (the daemon was not running), and an `every_ms` schedule then steps to
+its first multiple still ahead, so a daemon that was down fires once rather than once for each it
+missed. Ended automations older than 7 days are dropped. Then each conversation with a wake that
+waits is offered the oldest one. Times are `WallClock.nowNs`, so `--wall-clock` shifts them as it
+shifts everything else the daemon dates.
+
+A wake is `ConversationStore.wake` (`ConversationStore+Wake.swift`): `send` as the daemon, with
+the user turn's `origin` (`SCHEDULE_WAKE`; AU-3's radio events will be `RADIO_WAKE`) and
+`automation_id` set, and `UserMessage` carrying both and `no_view_tools`, since the app may be
+closed and a view call nobody answers would wait for ever. Only an `IDLE` conversation takes one:
+`THINKING` and `WAITING` (a question in a woken turn included) leave it in `pending_wake`, `ENDED`
+or `FAILED` or a deleted conversation cancel the automation (`CONVERSATION_GONE`), and a wake the
+conversation store refuses for another reason (no key, no `ley`) is dropped with its error in
+`last_result`. A waiting wake keeps the newest 20 events and counts the rest in `dropped`; it
+outlives the automation reaching a limit, so what the last firings caught still arrives, but not a
+cancel. One wake goes in at a time for each conversation, and the rest wait for that turn to end.
+The conversation store's events reach the automation store through `ConversationHearing`
+(`Server.swift`), each on a task of its own: an idle conversation is offered its waiting wakes at
+once rather than at the next tick, and an ended or deleted one cancels its automations.
+
+The text of a woken turn is one block:
+
+```
+<wake automation="auto_01J…" name="hourly GMRS summary">
+The daemon started this turn, not the user: your automation "hourly GMRS summary" fired.
+Your note: summarise what monitor caught and append it to gmrs-log.md
+What happened (2 events, oldest first):
+- 2026-11-29 14:00:00 -08:00 the schedule fired (every 1 h)
+- 2026-11-29 15:00:00 -08:00 the schedule fired (every 1 h)
+It also did: nothing else; waking you is its only action.
+Firing 2 of at most 100; it expires 2026-11-30 13:00:00 -08:00 and fires next 2026-11-29 16:00:00 -08:00.
+</wake>
+```
+
+with a line `- N earlier events not listed` first when some were folded away, and `<wake` or
+`</wake` inside the name, the note or an event written with a space so they cannot close the block.
+
+Every change writes `<store>/automations.json` whole (a `ListAutomationsResponse` as proto3 JSON,
+through `writePrivateFile`) and goes out as `Event.automation`, version-guarded as
+`Event.conversation` is (`SessionStore.publishAutomation`); `GetState.automations` and
+`ListAutomations` are every automation kept, the one made last first. At start, after the
+conversations, `load()` reads the file back whole, waiting wakes included, and drops ended ones
+older than 7 days; a file that cannot be read is logged and left, and the daemon starts with
+none. The store's lines are `leyline.automations`.
+
 ### Error codes
 
 Every stable code a daemon puts in `ErrorDetail.code`, and the gRPC status it is served with. This
@@ -1599,6 +1672,14 @@ AVFoundation returns `PLATFORM_UNSUPPORTED` exactly as `AttachSink(system_audio)
 `GetResource` the same shapes by URI, and `ResolveLocalPath` the recording's directory
 (`ley://recordings/<id>`) or one part's samples file (`ley://recordings/<id>/<part>`). Nothing is
 streamed: a client on this machine opens the file (invariant 3).
+
+`NOTE` comes from `Notes/NoteStore.swift`: the files of `<data>/notes`, each a `ley://notes/<name>`
+that `ResolveLocalPath` turns into the file and `DeleteResource` removes. The `Notes` service only
+appends (`AppendNote` opens the file `O_APPEND`, creating it 0600 in a 0700 folder) and reads one
+back whole (`ReadNote`); nothing in the contract truncates a note. The folder is the store, as the
+recordings directory is: a note deleted in Finder is gone, and a file whose name breaks the rules
+(lower-case letters, digits and `-`, then `.md`, `.txt` or `.csv`) is not listed. A note stops at
+1 MiB and the folder at 64 notes, `FAILED_PRECONDITION` with a message that says which.
 
 ### Detections on the telemetry plane
 

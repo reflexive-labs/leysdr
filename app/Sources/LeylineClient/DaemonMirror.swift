@@ -148,7 +148,8 @@ public struct MirrorState: Sendable, Equatable {
             }
         case .conversation(let c):
             replace(&conversations, c, by: \.conversationID)
-        case .writeRejected, .none:
+        // Automations are not mirrored yet (docs/plans/automation.md, AU-4).
+        case .writeRejected, .automation, .none:
             break
         }
         return true

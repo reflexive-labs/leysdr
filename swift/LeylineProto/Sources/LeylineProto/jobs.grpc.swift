@@ -2306,3 +2306,553 @@ extension Leyline_V1_Resources.ClientProtocol {
         )
     }
 }
+
+// MARK: - leyline.v1.Notes
+
+/// Namespace containing generated types for the "leyline.v1.Notes" service.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+public enum Leyline_V1_Notes: Sendable {
+    /// Service descriptor for the "leyline.v1.Notes" service.
+    public static let descriptor = GRPCCore.ServiceDescriptor(fullyQualifiedService: "leyline.v1.Notes")
+    /// Namespace for method metadata.
+    public enum Method: Sendable {
+        /// Namespace for "AppendNote" metadata.
+        public enum AppendNote: Sendable {
+            /// Request type for "AppendNote".
+            public typealias Input = Leyline_V1_AppendNoteRequest
+            /// Response type for "AppendNote".
+            public typealias Output = Leyline_V1_Note
+            /// Descriptor for "AppendNote".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "leyline.v1.Notes"),
+                method: "AppendNote",
+                type: .unary
+            )
+        }
+        /// Namespace for "ReadNote" metadata.
+        public enum ReadNote: Sendable {
+            /// Request type for "ReadNote".
+            public typealias Input = Leyline_V1_NoteRef
+            /// Response type for "ReadNote".
+            public typealias Output = Leyline_V1_NoteText
+            /// Descriptor for "ReadNote".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "leyline.v1.Notes"),
+                method: "ReadNote",
+                type: .unary
+            )
+        }
+        /// Descriptors for all methods in the "leyline.v1.Notes" service.
+        public static let descriptors: [GRPCCore.MethodDescriptor] = [
+            AppendNote.descriptor,
+            ReadNote.descriptor
+        ]
+    }
+}
+
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension GRPCCore.ServiceDescriptor {
+    /// Service descriptor for the "leyline.v1.Notes" service.
+    public static let leyline_v1_Notes = GRPCCore.ServiceDescriptor(fullyQualifiedService: "leyline.v1.Notes")
+}
+
+// MARK: leyline.v1.Notes (server)
+
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes {
+    /// Streaming variant of the service protocol for the "leyline.v1.Notes" service.
+    ///
+    /// This protocol is the lowest-level of the service protocols generated for this service
+    /// giving you the most flexibility over the implementation of your service. This comes at
+    /// the cost of more verbose and less strict APIs. Each RPC requires you to implement it in
+    /// terms of a request stream and response stream. Where the RPC expects only a single
+    /// request or response message, you are responsible for ensuring your implementation
+    /// maintains this invariant.
+    ///
+    /// Where possible, prefer using the stricter, less-verbose ``ServiceProtocol``
+    /// or ``SimpleServiceProtocol`` instead.
+    public protocol StreamingServiceProtocol: GRPCCore.RegistrableRPCService {
+        /// Handle the "AppendNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > Returns the note as it stands after the append.
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Leyline_V1_AppendNoteRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Leyline_V1_Note` messages.
+        func appendNote(
+            request: GRPCCore.StreamingServerRequest<Leyline_V1_AppendNoteRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Leyline_V1_Note>
+
+        /// Handle the "ReadNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Leyline_V1_NoteRef` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Leyline_V1_NoteText` messages.
+        func readNote(
+            request: GRPCCore.StreamingServerRequest<Leyline_V1_NoteRef>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Leyline_V1_NoteText>
+    }
+
+    /// Service protocol for the "leyline.v1.Notes" service.
+    ///
+    /// This protocol is higher level than ``StreamingServiceProtocol`` but lower level than
+    /// the ``SimpleServiceProtocol``, it provides access to request and response metadata and
+    /// trailing response metadata. If you don't need these then consider using
+    /// the ``SimpleServiceProtocol``. If you need fine grained control over your RPCs then
+    /// use ``StreamingServiceProtocol``.
+    public protocol ServiceProtocol: Leyline_V1_Notes.StreamingServiceProtocol {
+        /// Handle the "AppendNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > Returns the note as it stands after the append.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Leyline_V1_AppendNoteRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Leyline_V1_Note` message.
+        func appendNote(
+            request: GRPCCore.ServerRequest<Leyline_V1_AppendNoteRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Leyline_V1_Note>
+
+        /// Handle the "ReadNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Leyline_V1_NoteRef` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Leyline_V1_NoteText` message.
+        func readNote(
+            request: GRPCCore.ServerRequest<Leyline_V1_NoteRef>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Leyline_V1_NoteText>
+    }
+
+    /// Simple service protocol for the "leyline.v1.Notes" service.
+    ///
+    /// This is the highest level protocol for the service. The API is the easiest to use but
+    /// doesn't provide access to request or response metadata. If you need access to these
+    /// then use ``ServiceProtocol`` instead.
+    public protocol SimpleServiceProtocol: Leyline_V1_Notes.ServiceProtocol {
+        /// Handle the "AppendNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > Returns the note as it stands after the append.
+        ///
+        /// - Parameters:
+        ///   - request: A `Leyline_V1_AppendNoteRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Leyline_V1_Note` to respond with.
+        func appendNote(
+            request: Leyline_V1_AppendNoteRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Leyline_V1_Note
+
+        /// Handle the "ReadNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+        ///
+        /// - Parameters:
+        ///   - request: A `Leyline_V1_NoteRef` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Leyline_V1_NoteText` to respond with.
+        func readNote(
+            request: Leyline_V1_NoteRef,
+            context: GRPCCore.ServerContext
+        ) async throws -> Leyline_V1_NoteText
+    }
+}
+
+// Default implementation of 'registerMethods(with:)'.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes.StreamingServiceProtocol {
+    public func registerMethods<Transport>(with router: inout GRPCCore.RPCRouter<Transport>) where Transport: GRPCCore.ServerTransport {
+        router.registerHandler(
+            forMethod: Leyline_V1_Notes.Method.AppendNote.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Leyline_V1_AppendNoteRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Leyline_V1_Note>(),
+            handler: { request, context in
+                try await self.appendNote(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
+            forMethod: Leyline_V1_Notes.Method.ReadNote.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Leyline_V1_NoteRef>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Leyline_V1_NoteText>(),
+            handler: { request, context in
+                try await self.readNote(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+    }
+}
+
+// Default implementation of streaming methods from 'StreamingServiceProtocol'.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes.ServiceProtocol {
+    public func appendNote(
+        request: GRPCCore.StreamingServerRequest<Leyline_V1_AppendNoteRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Leyline_V1_Note> {
+        let response = try await self.appendNote(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func readNote(
+        request: GRPCCore.StreamingServerRequest<Leyline_V1_NoteRef>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Leyline_V1_NoteText> {
+        let response = try await self.readNote(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+}
+
+// Default implementation of methods from 'ServiceProtocol'.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes.SimpleServiceProtocol {
+    public func appendNote(
+        request: GRPCCore.ServerRequest<Leyline_V1_AppendNoteRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Leyline_V1_Note> {
+        return GRPCCore.ServerResponse<Leyline_V1_Note>(
+            message: try await self.appendNote(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func readNote(
+        request: GRPCCore.ServerRequest<Leyline_V1_NoteRef>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Leyline_V1_NoteText> {
+        return GRPCCore.ServerResponse<Leyline_V1_NoteText>(
+            message: try await self.readNote(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+}
+
+// MARK: leyline.v1.Notes (client)
+
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes {
+    /// Generated client protocol for the "leyline.v1.Notes" service.
+    ///
+    /// You don't need to implement this protocol directly, use the generated
+    /// implementation, ``Client``.
+    public protocol ClientProtocol: Sendable {
+        /// Call the "AppendNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > Returns the note as it stands after the append.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Leyline_V1_AppendNoteRequest` message.
+        ///   - serializer: A serializer for `Leyline_V1_AppendNoteRequest` messages.
+        ///   - deserializer: A deserializer for `Leyline_V1_Note` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func appendNote<Result>(
+            request: GRPCCore.ClientRequest<Leyline_V1_AppendNoteRequest>,
+            serializer: some GRPCCore.MessageSerializer<Leyline_V1_AppendNoteRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Leyline_V1_Note>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_Note>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "ReadNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Leyline_V1_NoteRef` message.
+        ///   - serializer: A serializer for `Leyline_V1_NoteRef` messages.
+        ///   - deserializer: A deserializer for `Leyline_V1_NoteText` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func readNote<Result>(
+            request: GRPCCore.ClientRequest<Leyline_V1_NoteRef>,
+            serializer: some GRPCCore.MessageSerializer<Leyline_V1_NoteRef>,
+            deserializer: some GRPCCore.MessageDeserializer<Leyline_V1_NoteText>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_NoteText>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+    }
+
+    /// Generated client for the "leyline.v1.Notes" service.
+    ///
+    /// The ``Client`` provides an implementation of ``ClientProtocol`` which wraps
+    /// a `GRPCCore.GRPCCClient`. The underlying `GRPCClient` provides the long-lived
+    /// means of communication with the remote peer.
+    public struct Client<Transport>: ClientProtocol where Transport: GRPCCore.ClientTransport {
+        private let client: GRPCCore.GRPCClient<Transport>
+
+        /// Creates a new client wrapping the provided `GRPCCore.GRPCClient`.
+        ///
+        /// - Parameters:
+        ///   - client: A `GRPCCore.GRPCClient` providing a communication channel to the service.
+        public init(wrapping client: GRPCCore.GRPCClient<Transport>) {
+            self.client = client
+        }
+
+        /// Call the "AppendNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > Returns the note as it stands after the append.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Leyline_V1_AppendNoteRequest` message.
+        ///   - serializer: A serializer for `Leyline_V1_AppendNoteRequest` messages.
+        ///   - deserializer: A deserializer for `Leyline_V1_Note` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func appendNote<Result>(
+            request: GRPCCore.ClientRequest<Leyline_V1_AppendNoteRequest>,
+            serializer: some GRPCCore.MessageSerializer<Leyline_V1_AppendNoteRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Leyline_V1_Note>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_Note>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Leyline_V1_Notes.Method.AppendNote.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "ReadNote" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Leyline_V1_NoteRef` message.
+        ///   - serializer: A serializer for `Leyline_V1_NoteRef` messages.
+        ///   - deserializer: A deserializer for `Leyline_V1_NoteText` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func readNote<Result>(
+            request: GRPCCore.ClientRequest<Leyline_V1_NoteRef>,
+            serializer: some GRPCCore.MessageSerializer<Leyline_V1_NoteRef>,
+            deserializer: some GRPCCore.MessageDeserializer<Leyline_V1_NoteText>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_NoteText>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Leyline_V1_Notes.Method.ReadNote.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+    }
+}
+
+// Helpers providing default arguments to 'ClientProtocol' methods.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes.ClientProtocol {
+    /// Call the "AppendNote" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > Returns the note as it stands after the append.
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Leyline_V1_AppendNoteRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func appendNote<Result>(
+        request: GRPCCore.ClientRequest<Leyline_V1_AppendNoteRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_Note>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.appendNote(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Leyline_V1_AppendNoteRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Leyline_V1_Note>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ReadNote" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Leyline_V1_NoteRef` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func readNote<Result>(
+        request: GRPCCore.ClientRequest<Leyline_V1_NoteRef>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_NoteText>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.readNote(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Leyline_V1_NoteRef>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Leyline_V1_NoteText>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+}
+
+// Helpers providing sugared APIs for 'ClientProtocol' methods.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+extension Leyline_V1_Notes.ClientProtocol {
+    /// Call the "AppendNote" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > Returns the note as it stands after the append.
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func appendNote<Result>(
+        _ message: Leyline_V1_AppendNoteRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_Note>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Leyline_V1_AppendNoteRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.appendNote(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ReadNote" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > The whole note. INVALID_ARGUMENT for a note that does not exist.
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func readNote<Result>(
+        _ message: Leyline_V1_NoteRef,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Leyline_V1_NoteText>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Leyline_V1_NoteRef>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.readNote(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+}

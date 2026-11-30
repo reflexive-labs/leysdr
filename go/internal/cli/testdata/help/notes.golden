@@ -1,0 +1,41 @@
+notes lists the daemon's notes, newest change first: text files the
+assistant appends to as it works (a log of a band, what it found overnight),
+kept in a folder beside the conversations. A note is ley://notes/<name>, and
+'ley notes path' says where the file is, so 'open "$(ley notes path
+gmrs-log.md)"' opens it.
+
+A note only grows: 'ley notes append' adds to its end and nothing replaces
+what is there. A note stops at 1 MiB and the folder at 64 notes; 'ley notes
+delete' removes one, as deleting the file in Finder does.
+
+A name is lower-case letters, digits and -, ending in .md, .txt or .csv.
+
+--json prints a ListResourcesResponse.
+
+Usage:
+  ley notes [flags]
+  ley notes [command]
+
+Examples:
+  ley notes                            # every note, newest change first
+  ley notes show gmrs-log.md           # print one
+  open "$(ley notes path gmrs-log.md)" # open it in its app
+  ley notes append gmrs-log.md "14:02 a carrier on 462.5625"
+  ley notes delete gmrs-log.md         # asks first; --yes does not
+
+Available Commands:
+  append      Add a line to the end of a note, starting it if need be
+  delete      Delete a note
+  path        Print where a note is on this machine
+  show        Print one note
+
+Flags:
+  -h, --help   help for notes
+
+Global Flags:
+      --ascii           draw with ASCII only (no box, bar or tree glyphs)
+      --color string    colour output: auto, always or never (default "auto")
+      --json            machine output: proto3 JSON (NDJSON for streams)
+      --socket string   daemon socket path (default: user daemon UDS, $LEYLINE_SOCKET)
+
+Use "ley notes [command] --help" for more information about a command.

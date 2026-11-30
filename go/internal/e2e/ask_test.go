@@ -496,9 +496,9 @@ func checkAskDelete(t *testing.T, r *askRig, recordings []string) {
 	}
 }
 
-// checkAskReceivedText: once the conversation has read records, a tune would ask first, with the
-// received-text reason, even though a tune alone runs. --yes starts the conversation in AUTO, so
-// it runs unasked and keeps that reason beside the daemon's receipt.
+// checkAskReceivedText: once the conversation has read records, a tune still runs unasked and
+// with no reason beside it: a tune can be taken back, and the received-text rule (AI-21) asks only
+// for what cannot. The gate's tests cover the calls it does ask for.
 func checkAskReceivedText(t *testing.T, r *askRig) {
 	r.setScript(
 		`{"tool":"query_records","args":{"protocol":"aprs","limit":5}}`,
@@ -530,7 +530,7 @@ func checkAskReceivedText(t *testing.T, r *askRig) {
 		t.Errorf("query_records: %v", q)
 	}
 	if tune := cs[1]; tune.GetState() != leylinev1.ToolCallState_TOOL_CALL_DONE || tune.GetIsError() ||
-		!strings.Contains(tune.GetReason(), "received over the air") || strings.TrimSpace(tune.GetResultText()) == "" {
+		tune.GetReason() != "" || strings.TrimSpace(tune.GetResultText()) == "" {
 		t.Errorf("tune after reading records: %v", tune)
 	}
 	r.mustLey("", "stop", "all")

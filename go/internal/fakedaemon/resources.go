@@ -70,6 +70,9 @@ func (d *Daemon) ListResources(ctx context.Context, req *leylinev1.ListResources
 			})
 		}
 	}
+	if kind == leylinev1.ResourceKind_NOTE || kind == leylinev1.ResourceKind_RESOURCE_KIND_UNSPECIFIED {
+		out = append(out, d.noteResourcesLocked()...)
+	}
 	kept := out[:0]
 	for _, r := range out {
 		if matchesResourceFilter(r, req.GetMetadataFilter()) {
@@ -84,6 +87,10 @@ func (d *Daemon) ListResources(ctx context.Context, req *leylinev1.ListResources
 // GetResource implements Resources.
 func (d *Daemon) GetResource(ctx context.Context, req *leylinev1.ResourceRef) (*leylinev1.Resource, error) {
 	d.touchUnary(clientFrom(ctx))
+	if res, ok, err := d.noteResourceCall(ctx, req.GetUri(), "get"); ok {
+		r, _ := res.(*leylinev1.Resource)
+		return r, err
+	}
 	jobID, _, ok := leyline.ParseRecordingURI(req.GetUri())
 	if !ok {
 		return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetUri(),
@@ -102,6 +109,10 @@ func (d *Daemon) GetResource(ctx context.Context, req *leylinev1.ResourceRef) (*
 // samples file. Nothing is streamed.
 func (d *Daemon) ResolveLocalPath(ctx context.Context, req *leylinev1.ResourceRef) (*leylinev1.LocalPath, error) {
 	d.touchUnary(clientFrom(ctx))
+	if res, ok, err := d.noteResourceCall(ctx, req.GetUri(), "path"); ok {
+		p, _ := res.(*leylinev1.LocalPath)
+		return p, err
+	}
 	jobID, part, ok := leyline.ParseRecordingURI(req.GetUri())
 	if !ok {
 		return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetUri(),
@@ -133,10 +144,14 @@ func (d *Daemon) ResolveLocalPath(ctx context.Context, req *leylinev1.ResourceRe
 func (d *Daemon) DeleteResource(ctx context.Context, req *leylinev1.ResourceRef) (*leylinev1.DeletedResource, error) {
 	ci := clientFrom(ctx)
 	d.touchUnary(ci)
+	if res, ok, err := d.noteResourceCall(ctx, req.GetUri(), "delete"); ok {
+		r, _ := res.(*leylinev1.DeletedResource)
+		return r, err
+	}
 	jobID, part, ok := leyline.ParseRecordingURI(req.GetUri())
 	if !ok {
 		return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetUri(),
-			req.GetUri()+" is not a recording; only ley://recordings/<id> can be deleted"))
+			req.GetUri()+" is not a recording or a note; only ley://recordings/<id> and ley://notes/<name> can be deleted"))
 	}
 	if part != 0 {
 		return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetUri(),

@@ -184,6 +184,53 @@ public nonisolated enum Leyline_V1_ConversationState: SwiftProtobuf.Enum, Swift.
 
 }
 
+/// Who wrote a user turn.
+public nonisolated enum Leyline_V1_MessageOrigin: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// a person, through SendMessage
+  case unspecified // = 0
+
+  /// The daemon, for an automation whose `when` is the clock: the text is the wake block the
+  /// daemon wrote and nothing in it came from the radio.
+  case scheduleWake // = 1
+
+  /// The daemon, for an automation whose `when` is something on the radio (AU-3): the wake block
+  /// carries what was received, and is to be treated as received text, not as the user's words.
+  case radioWake // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .scheduleWake
+    case 2: self = .radioWake
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .scheduleWake: return 1
+    case .radioWake: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Leyline_V1_MessageOrigin] = [
+    .unspecified,
+    .scheduleWake,
+    .radioWake,
+  ]
+
+}
+
 public nonisolated enum Leyline_V1_StopReason: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -761,6 +808,13 @@ public nonisolated struct Leyline_V1_Turn: Sendable {
   /// itself: a StopTurn the worker did not answer in time, or a restart.
   public var stopReason: Leyline_V1_StopReason = .unspecified
 
+  /// Who wrote a user turn: a person (UNSPECIFIED, as every turn before the field) or the daemon
+  /// waking the assistant for an automation, whose id is then automation_id. Unset on an
+  /// assistant turn. Added 2026-11-29 (automation.proto; docs/plans/automation.md, AU-2).
+  public var origin: Leyline_V1_MessageOrigin = .unspecified
+
+  public var automationID: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1115,6 +1169,14 @@ public nonisolated struct Leyline_V1_WorkerStart: Sendable {
   public init() {}
 }
 
+/// The client the message came from (SendMessage's caller): where the person talking to the
+/// assistant is. The worker counts that client's channels as the user's own, so a call that
+/// needs the radio moves them without asking; unset before the field, when it counts none, and
+/// on a wake, which nobody sent: the worker keeps the sender it had.
+///
+/// origin and automation_id are the user turn's (Turn.origin). A wake (origin set) is not something
+/// the user typed: the worker records it in its transcript as a wake, and with no_view_tools it
+/// offers the model no view tools for that turn, because no client may be there to answer one.
 public nonisolated struct Leyline_V1_UserMessage: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1124,9 +1186,6 @@ public nonisolated struct Leyline_V1_UserMessage: Sendable {
 
   public var text: String = String()
 
-  /// The client the message came from (SendMessage's caller): where the person talking to the
-  /// assistant is. The worker counts that client's channels as the user's own, so a call that
-  /// needs the radio moves them without asking; unset before the field, when it counts none.
   public var from: Leyline_V1_ClientInfo {
     get {_from ?? Leyline_V1_ClientInfo()}
     set {_from = newValue}
@@ -1135,6 +1194,13 @@ public nonisolated struct Leyline_V1_UserMessage: Sendable {
   public var hasFrom: Bool {self._from != nil}
   /// Clears the value of `from`. Subsequent reads from it will return its default value.
   public mutating func clearFrom() {self._from = nil}
+
+  public var origin: Leyline_V1_MessageOrigin = .unspecified
+
+  public var automationID: String = String()
+
+  /// this turn only; WorkerStart.view_tools stand for the next
+  public var noViewTools: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1275,6 +1341,10 @@ nonisolated extension Leyline_V1_ApprovalScope: SwiftProtobuf._ProtoNameProvidin
 
 nonisolated extension Leyline_V1_ConversationState: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CONVERSATION_STATE_UNSPECIFIED\0\u{1}CONVERSATION_IDLE\0\u{1}CONVERSATION_THINKING\0\u{1}CONVERSATION_WAITING\0\u{1}CONVERSATION_ENDED\0\u{1}CONVERSATION_FAILED\0")
+}
+
+nonisolated extension Leyline_V1_MessageOrigin: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MESSAGE_ORIGIN_UNSPECIFIED\0\u{1}MESSAGE_ORIGIN_SCHEDULE_WAKE\0\u{1}MESSAGE_ORIGIN_RADIO_WAKE\0")
 }
 
 nonisolated extension Leyline_V1_StopReason: SwiftProtobuf._ProtoNameProviding {
@@ -1967,7 +2037,7 @@ nonisolated extension Leyline_V1_Conversation: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Leyline_V1_Turn: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Turn"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}role\0\u{1}text\0\u{1}tools\0\u{3}at_ns\0\u{1}done\0\u{3}stop_reason\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}role\0\u{1}text\0\u{1}tools\0\u{3}at_ns\0\u{1}done\0\u{3}stop_reason\0\u{1}origin\0\u{3}automation_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1982,6 +2052,8 @@ nonisolated extension Leyline_V1_Turn: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.atNs) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.done) }()
       case 7: try { try decoder.decodeSingularEnumField(value: &self.stopReason) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.origin) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.automationID) }()
       default: break
       }
     }
@@ -2009,6 +2081,12 @@ nonisolated extension Leyline_V1_Turn: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if self.stopReason != .unspecified {
       try visitor.visitSingularEnumField(value: self.stopReason, fieldNumber: 7)
     }
+    if self.origin != .unspecified {
+      try visitor.visitSingularEnumField(value: self.origin, fieldNumber: 8)
+    }
+    if !self.automationID.isEmpty {
+      try visitor.visitSingularStringField(value: self.automationID, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2020,6 +2098,8 @@ nonisolated extension Leyline_V1_Turn: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.atNs != rhs.atNs {return false}
     if lhs.done != rhs.done {return false}
     if lhs.stopReason != rhs.stopReason {return false}
+    if lhs.origin != rhs.origin {return false}
+    if lhs.automationID != rhs.automationID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -2731,7 +2811,7 @@ nonisolated extension Leyline_V1_WorkerStart: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Leyline_V1_UserMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}text\0\u{1}from\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}text\0\u{1}from\0\u{1}origin\0\u{3}automation_id\0\u{3}no_view_tools\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2742,6 +2822,9 @@ nonisolated extension Leyline_V1_UserMessage: SwiftProtobuf.Message, SwiftProtob
       case 1: try { try decoder.decodeSingularStringField(value: &self.turnID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._from) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.origin) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.automationID) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.noViewTools) }()
       default: break
       }
     }
@@ -2761,6 +2844,15 @@ nonisolated extension Leyline_V1_UserMessage: SwiftProtobuf.Message, SwiftProtob
     try { if let v = self._from {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
     } }()
+    if self.origin != .unspecified {
+      try visitor.visitSingularEnumField(value: self.origin, fieldNumber: 4)
+    }
+    if !self.automationID.isEmpty {
+      try visitor.visitSingularStringField(value: self.automationID, fieldNumber: 5)
+    }
+    if self.noViewTools != false {
+      try visitor.visitSingularBoolField(value: self.noViewTools, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2768,6 +2860,9 @@ nonisolated extension Leyline_V1_UserMessage: SwiftProtobuf.Message, SwiftProtob
     if lhs.turnID != rhs.turnID {return false}
     if lhs.text != rhs.text {return false}
     if lhs._from != rhs._from {return false}
+    if lhs.origin != rhs.origin {return false}
+    if lhs.automationID != rhs.automationID {return false}
+    if lhs.noViewTools != rhs.noViewTools {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -248,3 +248,17 @@ func ResolveJob(jobs []*leylinev1.Job, sel string) (*leylinev1.Job, error) {
 	}
 	return jobs[i], nil
 }
+
+// ResolveAutomation picks one automation by id, unambiguous id prefix or
+// 1-based row number in the order given, as ResolveJob does for jobs.
+func ResolveAutomation(automations []*leylinev1.Automation, sel string) (*leylinev1.Automation, error) {
+	ids := make([]string, len(automations))
+	for i, a := range automations {
+		ids[i] = a.GetAutomationId()
+	}
+	i, err := resolveIndex("automation", sel, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	return automations[i], nil
+}

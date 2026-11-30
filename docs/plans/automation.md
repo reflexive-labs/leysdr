@@ -70,7 +70,7 @@ Follow-the-traffic is then `when: carrier up in 462.5..467.8 MHz above 10 dB` /
 
 ## Items
 
-### AU-1 `[ ]` Notes: a file the assistant appends to and the user opens
+### AU-1 `[x]` Notes: a file the assistant appends to and the user opens
 
 - **A notes folder under the data directory** (`<data>/notes/`, beside `conversations`), one file
   per note, named by the assistant: lower-case letters, digits and `-`, with `.md`, `.txt` or
@@ -90,7 +90,16 @@ Follow-the-traffic is then `when: carrier up in 462.5..467.8 MHz above 10 dB` /
 Verify: engine tests for the name rules, the caps, append across a restart and the resource
 kind; CLI tests and help goldens; an app-check scene for the card.
 
-### AU-2 `[ ]` The automation store, schedules and the wake
+Done 2026-11-29 for the daemon and `ley`: `NoteStore` (`<data>/notes`, files 0600 in a 0700
+folder, opened `O_APPEND`), the `Notes` service in `jobs.proto` with `AppendNote` and a `ReadNote`
+the plan did not name (so `ley notes show` and AU-5's `read_note` read through the contract), and
+`NOTE` in `Resources` for the list, `GetResource`, `ResolveLocalPath` and `DeleteResource`. A name
+is at most 64 characters before its extension and starts with a letter or a digit. `ley notes`
+also has `append` and `delete`, the mirrors of the two RPCs a person can call; the fake daemon
+keeps notes in memory. Still to do: the assistant's `write_note` and `read_note` (AU-5) and the
+panel's card with Open and Show in Finder (the app), with its app-check scene.
+
+### AU-2 `[x]` The automation store, schedules and the wake
 
 - **`automation.proto`**, all new: `Automation` (id `auto_<ulid>`, name, `created_by`,
   `conversation_id`, `when`, `then`, limits, state, firings, last fired, last result),
@@ -119,6 +128,23 @@ kind; CLI tests and help goldens; an app-check scene for the card.
 Verify: engine tests with a fake clock for each schedule kind, each limit, persistence across a
 restart, the queue and the fold; a daemon test of a wake reaching a scripted worker and of a
 woken turn with no view tools; CLI tests and goldens.
+
+Done 2026-11-29 for the daemon and `ley`. `automation.proto` has `Automation`,
+`AutomationTrigger` (a `oneof` with `schedule` only) and `AutomationAction` (a `oneof` with `wake`
+only), named so because a bare `Trigger` or `Action` would take a package-wide name; AU-3 adds its
+radio events and actions as further members. The daily kind is `daily_at_minute`. The request
+gives a duration, `lasts_ms`, rather than an expiry, and the automation carries `expires_at_ns`,
+`max_firings`, `next_fire_at_ns`, `ended` (why and who) and `pending_wake` (the waiting wake and
+its folded events, so a client can show it and the file keeps it across a restart). Ended
+automations are listed for 7 days. A conversation that ends or is deleted cancels its automations
+(the first open question, as assumed). `Turn` and `UserMessage` gain `origin`
+(`MESSAGE_ORIGIN_SCHEDULE_WAKE`, and `RADIO_WAKE` reserved for AU-3's received text) and
+`automation_id`; `UserMessage` gains `no_view_tools` for that one turn. The wake goes through
+`ConversationStore.send` as the daemon (`ConversationStore+Wake.swift`), and its text is the
+`<wake …>` block `docs/dev/engine-internals.md`, "Automations", shows. A schedule that was due
+while the daemon was down fires once, late, and says so. The worker side of the origin (record it
+as a wake, offer no view tools that turn, treat a radio wake as received text) is the assistant
+worker's, with AU-5; the real worker already takes a wake as a message, which the e2e shows.
 
 ### AU-3 `[ ]` Radio events and what the daemon does about them
 

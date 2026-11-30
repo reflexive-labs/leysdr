@@ -1,0 +1,20 @@
+cancel stops an automation: it fires no more, and a wake that was waiting
+for its conversation is dropped. The automation is named by its id, an
+unambiguous id prefix, or its row number in 'ley automations'. One that has
+already ended is left as it is.
+
+Usage:
+  ley automations cancel <automation> [flags]
+
+Examples:
+  ley automations cancel 1
+  ley automations cancel auto_01J...
+
+Flags:
+  -h, --help   help for cancel
+
+Global Flags:
+      --ascii           draw with ASCII only (no box, bar or tree glyphs)
+      --color string    colour output: auto, always or never (default "auto")
+      --json            machine output: proto3 JSON (NDJSON for streams)
+      --socket string   daemon socket path (default: user daemon UDS, $LEYLINE_SOCKET)
