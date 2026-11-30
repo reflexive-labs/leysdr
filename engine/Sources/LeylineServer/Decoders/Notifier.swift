@@ -24,10 +24,26 @@ struct Notifier: Sendable {
 
     func fire(_ record: Leyline_V1_DecodeRecord, _ target: Leyline_V1_NotifyTarget) async {
         switch target.target {
-        case .webhook(let url): await webhook(record, url)
+        case .webhook(let url): await webhook(recordJSON(record), url, about: record.recordID)
         case .shell(let command): await shell(record, command)
-        case .macosNotification: await macosNotification(record)
+        case .macosNotification:
+            await macosNotification(title: record.protocol.isEmpty ? "Leyline" : "Leyline: \(record.protocol)",
+                                    body: notificationBody(record), about: record.recordID)
         case .none: break
+        }
+    }
+
+    /// An automation's notify (automation.proto, `NotifyAction`): the event as proto3 JSON to a
+    /// webhook, or a notification with the automation's name and the event's words. Never a shell
+    /// hook.
+    func fire(_ event: Leyline_V1_AutomationEvent, automation: Leyline_V1_Automation, _ target: Leyline_V1_NotifyAction) async {
+        switch target.target {
+        case .webhook(let url):
+            await webhook((try? event.jsonUTF8Data()) ?? Data("{}".utf8), url, about: automation.automationID)
+        case .macosNotification:
+            await macosNotification(title: "Leyline: \(automation.name)", body: event.text, about: automation.automationID)
+        case .none:
+            break
         }
     }
 
@@ -37,7 +53,7 @@ struct Notifier: Sendable {
 
     // MARK: Webhook
 
-    private func webhook(_ record: Leyline_V1_DecodeRecord, _ urlString: String) async {
+    private func webhook(_ body: Data, _ urlString: String, about what: String) async {
         guard let url = URL(string: urlString), url.scheme == "http" || url.scheme == "https" else {
             log.warning("webhook target is not an http(s) URL: \(urlString)")
             return
@@ -45,15 +61,15 @@ struct Notifier: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = recordJSON(record)
+        request.httpBody = body
         request.timeoutInterval = Self.timeoutSeconds
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                log.warning("webhook \(urlString) answered \(http.statusCode) for \(record.recordID)")
+                log.warning("webhook \(urlString) answered \(http.statusCode) for \(what)")
             }
         } catch {
-            log.warning("webhook \(urlString) failed for \(record.recordID): \(error)")
+            log.warning("webhook \(urlString) failed for \(what): \(error)")
         }
     }
 
@@ -102,9 +118,7 @@ struct Notifier: Sendable {
 
     // MARK: macOS user notification
 
-    private func macosNotification(_ record: Leyline_V1_DecodeRecord) async {
-        let title = record.protocol.isEmpty ? "Leyline" : "Leyline: \(record.protocol)"
-        let body = notificationBody(record)
+    private func macosNotification(title: String, body: String, about what: String) async {
         #if os(macOS)
         // osascript is the path that needs no bundle and no entitlements, which a daemon spawned by
         // launchd has neither of. NSUserNotification/UNUserNotificationCenter both require a bundle.
@@ -116,7 +130,7 @@ struct Notifier: Sendable {
             try process.run()
             process.waitUntilExit()
         } catch {
-            log.warning("osascript notification failed for \(record.recordID): \(error)")
+            log.warning("osascript notification failed for \(what): \(error)")
         }
         #else
         // No macOS notification centre here: a headless run logs the record at notice so it is not
