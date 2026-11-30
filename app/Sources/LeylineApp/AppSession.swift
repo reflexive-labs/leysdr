@@ -352,6 +352,9 @@ final class AppSession {
     @ObservationIgnored private var recordingsLoad: Task<Void, Never>?
     /// The record jobs as last seen, so a change to one is noticed.
     @ObservationIgnored private var recordJobsSeen: [Leyline_V1_Job] = []
+    /// The automations as last logged, and what each one's row said then (`logAutomations`).
+    @ObservationIgnored private var automationsSeen: [Leyline_V1_Automation] = []
+    @ObservationIgnored private var automationWords: [String: String] = [:]
     /// The switch's click, until the job's event agrees or `RecordSwitchClick.holdSeconds`
     /// pass: the switch would otherwise flick back for the round trip. Not a state of its own;
     /// the switch shows the job as soon as the mirror carries it. By frequency and mode, because
@@ -995,6 +998,7 @@ final class AppSession {
             follow.connected(atSeq: state.seq)
         }
         keepView()
+        if state.automations != automationsSeen { logAutomations() }
         // The conversation's event, which the watch may not have delivered yet.
         if let id = assistant?.conversationID,
             let c = state.conversations.first(where: { $0.conversationID == id })
@@ -3528,7 +3532,11 @@ final class AppSession {
                 if list.count != self.recordings.count {
                     log("record", "\(list.count) recordings listed")
                 }
-                if list != self.recordings { self.recordings = list }
+                if list != self.recordings {
+                    self.recordings = list
+                    // An automation's row counts its recordings from the listing.
+                    self.logAutomations()
+                }
                 self.prunePage()
                 self.failedManifests = []
                 self.failedSpeech = []
@@ -4899,6 +4907,23 @@ final class AppSession {
         return AutomationRow.rows(
             state.automations, conversations: state.conversations, now: daemonNow(now),
             context: context)
+    }
+
+    /// One line per automation whose row changed what it says (`automation: auto_… GMRS log:
+    /// carrier on channel 1`), so a check can wait on a firing or a carrier whose moment the
+    /// fixture, not the scene, decides.
+    private func logAutomations() {
+        automationsSeen = state.automations
+        var said: [String: String] = [:]
+        for row in automationRows(now: Date()) {
+            var words = row.statusWords ?? row.fired
+            if let count = row.recordingsWords { words += ", " + count }
+            said[row.id] = words
+            if automationWords[row.id] != words {
+                log("automation", "\(row.id) \(row.name): \(words)")
+            }
+        }
+        automationWords = said
     }
 
     /// A row's recordings control: the Library on the newest recording the automation made.
