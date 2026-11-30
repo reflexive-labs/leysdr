@@ -132,6 +132,7 @@ gobin=${BUNDLE_GOBIN:-go/bin}
 swift_flags=()
 [ $harness -eq 1 ] && swift_flags=(-Xswiftc -DLEYLINE_STAGING)
 echo "==> swift build -c release ${swift_flags[*]:-without the harness} (app/)"
+./scripts/replan-on-proto-files.sh app
 (cd app && swift build -c release --product LeylineApp ${swift_flags[@]+"${swift_flags[@]}"})
 bin=$(cd app && swift build -c release --show-bin-path)
 
@@ -176,6 +177,7 @@ if [ $with_daemon -eq 1 ]; then
   # a VERSION bump would restart the daemon on every launch. Regenerating it here changes nothing
   # when it is current.
   ./scripts/gen-version.sh >/dev/null
+  ./scripts/replan-on-proto-files.sh engine
   (cd engine && swift build -c release --product leylined >/dev/null)
   ebin=$(cd engine && swift build -c release --show-bin-path)
   # Contents/Helpers holds code only: codesign treats every file there as a nested code object

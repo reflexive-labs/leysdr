@@ -30,6 +30,7 @@ esac
 root=${path%%/app/Sources/*}
 [ -x "$root/scripts/check-theme.sh" ] || exit 0
 
+[ -x "$root/scripts/replan-on-proto-files.sh" ] && "$root/scripts/replan-on-proto-files.sh" app
 if ! out=$(cd "$root/app" && swift build 2>&1); then
     errors=$(grep -E '(^|: )(fatal )?error:' <<<"$out" | awk '!seen[$0]++')
     {

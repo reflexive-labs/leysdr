@@ -141,10 +141,16 @@ bands-json: go
 race:
 	cd go && go test -race ./internal/cli/...
 
+# REPLAN plans a package's build again when swift/LeylineProto has gained or lost a file
+# (scripts/replan-on-proto-files.sh; docs/dev/setup.md, "Stale builds").
+REPLAN = ./scripts/replan-on-proto-files.sh
+
 swift:
+	$(REPLAN) engine
 	cd engine && swift build -c $(SWIFT_CONFIG)
 
 swift-release:
+	$(REPLAN) engine
 	cd engine && swift build -c release
 
 # The engine's suite runs optimised, as the daemon people run is: its real-time tests play 2.4 MSPS
@@ -156,6 +162,7 @@ swift-release:
 # (about 40 s), so the second run is cheap.
 SWIFT_TEST_SCRATCH := .build/release-testing
 swift-test: fixtures sdr-loader-test
+	$(REPLAN) engine
 	cd engine && swift test -c release -Xswiftc -enable-testing --scratch-path $(SWIFT_TEST_SCRATCH)
 	cd engine && swift test --filter '^EngineCoreTests\.'
 
@@ -372,18 +379,22 @@ release-test:
 APP_RESOLVED := $(if $(filter Linux,$(shell uname -s)),--only-use-versions-from-resolved-file)
 
 app:
+	$(REPLAN) app
 	cd app && swift build $(APP_RESOLVED) -c $(SWIFT_CONFIG)
 
 app-test:
+	$(REPLAN) app
 	cd app && swift test $(APP_RESOLVED) --skip LeylineClientDaemonTests
 
 app-e2e: swift fixtures
+	$(REPLAN) app
 	cd app && LEYLINED_BIN="$$(cd ../engine && swift build -c $(SWIFT_CONFIG) --show-bin-path)/leylined" \
 		LEYLINE_FIXTURES=$(CURDIR)/fixtures swift test $(APP_RESOLVED) --filter LeylineClientDaemonTests
 
 app-run:
 	@[ "$$(uname -s)" = Darwin ] || { echo "the app runs on the Mac" >&2; exit 2; }
 	@mkdir -p tmp
+	$(REPLAN) app
 	cd app && LEYLINE_APP_LOG=$(CURDIR)/tmp/leyline-app.log swift run -c $(SWIFT_CONFIG) LeylineApp
 
 app-bundle:

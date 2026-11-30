@@ -114,6 +114,30 @@ influences the output, so `make proto-check` fails only on real drift. To bump a
 go get -tool <module>@<version>` or update that package's dependency, then `make proto` and commit
 the regenerated code.
 
+### Stale builds
+
+`engine/` and `app/` build `swift/LeylineProto` as a local dependency, and an incremental
+`swift build` has gone wrong after a contract change in two ways. Both happened on 2026-11-29.
+
+- **A target that imports a module without listing it is not recompiled when that module
+  changes.** SwiftPM reruns a target's compile when its sources or its listed dependencies'
+  modules change. LeylineClientTests and LeylineApp imported LeylineProto through LeylineClient
+  only, so a message that gained a field left them compiled against its old layout, and the tests
+  crashed with SIGSEGV in `initializeWithCopy for Leyline_V1_Turn` until `.build` was removed. Every
+  target in either manifest lists each package module it imports, the transitive ones included
+  (`app/Package.swift` says why). A new `import` of a package module comes with that dependency.
+- **A file added to or removed from LeylineProto is not seen until the build is planned again.**
+  The old plan compiles the package without the new file ("cannot find type
+  'Leyline_V1_Automation' in scope") or looks for the removed one ("missing inputs"). The make
+  targets, `scripts/bundle-app.sh` and the Claude Code build hook run
+  `scripts/replan-on-proto-files.sh`, which touches the manifest when the generated files differ
+  from the last run's list; a bare `swift build` after such a change wants a `touch Package.swift`
+  first.
+
+A crash in generated code, or in code that copies a generated message, right after a pull or a
+`make proto` is checked first with a fresh scratch path (`swift build --scratch-path
+/tmp/fresh-build`), which needs no clean of the checkout's own `.build`.
+
 ### Cutting a release
 
 The root `VERSION` file is the one number. `make go` stamps it into `ley` and `leyfix` at link time,
