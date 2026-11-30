@@ -48,12 +48,14 @@ type askRig struct {
 
 // newAskRig starts the daemon. scripted sets LEY_ASSISTANT_SCRIPT in the daemon's environment,
 // which every worker it spawns inherits; unscripted it is empty, so the worker calls the provider.
-func newAskRig(t *testing.T, scripted bool) *askRig {
+// daemonArgs are added to the daemon's command line (--no-audio, for a test whose automation keeps
+// a channel of its own on the speakers).
+func newAskRig(t *testing.T, scripted bool, daemonArgs ...string) *askRig {
 	t.Helper()
 	r := &askRig{}
 	r.provider = httptest.NewServer(http.HandlerFunc(r.serveProvider))
 	t.Cleanup(r.provider.Close)
-	r.aiRig = startAskDaemon(t, scripted)
+	r.aiRig = startAskDaemon(t, scripted, daemonArgs...)
 	r.script = askScriptPath(r.aiRig)
 
 	// The check is the real `ley worker check`, against the test's provider.
@@ -66,7 +68,7 @@ func newAskRig(t *testing.T, scripted bool) *askRig {
 
 // startAskDaemon starts a daemon whose `--ley` is the real ley, with no key added. scripted sets
 // LEY_ASSISTANT_SCRIPT to askScriptPath in its environment; unscripted it is empty.
-func startAskDaemon(t *testing.T, scripted bool) *aiRig {
+func startAskDaemon(t *testing.T, scripted bool, extra ...string) *aiRig {
 	t.Helper()
 	leyBin := os.Getenv("LEY_BIN")
 	if leyBin == "" || os.Getenv("LEYLINED_BIN") == "" {
@@ -86,6 +88,7 @@ func startAskDaemon(t *testing.T, scripted bool) *aiRig {
 		"--no-hardware", "--data", ar.data, "--store", ar.store, "--ley", leyBin, "--log-file", ar.logFile,
 		"--recordings", filepath.Join(dir, "recordings"),
 	}
+	ar.daemonArgs = append(ar.daemonArgs, extra...)
 	t.Cleanup(func() {
 		if t.Failed() {
 			b, _ := os.ReadFile(ar.logFile)
