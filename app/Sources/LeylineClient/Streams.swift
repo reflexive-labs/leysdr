@@ -26,6 +26,28 @@ public struct FFTRow: Sendable {
     public var levelsDB: [Float]
     /// Set when the daemon dropped rows before this one and the subscription is GAP_MARKED.
     public var gap: Leyline_V1_Gap?
+    /// Where the capture was tuned when the row was made: the frame's own centre and span, or
+    /// the descriptor's when the frame carries none (a daemon from before the fields, `ley`'s
+    /// `RowTuning`). A retune does not end the stream, so the descriptor's are only the tuning
+    /// at subscribe time.
+    public var centerHz: UInt64
+    public var spanHz: UInt64
+    /// The capture's tuning generation when the row was made: a change between two rows is a
+    /// retune even when the centre came back. 0 from a daemon that does not send it.
+    public var tuningGeneration: UInt64
+
+    public init(
+        seq: UInt64, time: Leyline_V1_SampleTime, levelsDB: [Float], gap: Leyline_V1_Gap? = nil,
+        centerHz: UInt64 = 0, spanHz: UInt64 = 0, tuningGeneration: UInt64 = 0
+    ) {
+        self.seq = seq
+        self.time = time
+        self.levelsDB = levelsDB
+        self.gap = gap
+        self.centerHz = centerHz
+        self.spanHz = spanHz
+        self.tuningGeneration = tuningGeneration
+    }
 }
 
 public enum BulkDecode {
@@ -34,10 +56,12 @@ public enum BulkDecode {
     /// it, because it drains the frames as fast as they arrive: a main actor that fell behind
     /// left a backlog of minutes of rows, and the waterfall then scrolled two and three times
     /// its rate for minutes while it caught up, showing rows that were minutes old.
-    /// `onTermination` runs once the consumer goes away.
+    /// `onTermination` runs once the consumer goes away. A frame without a centre and span of its
+    /// own is labelled with `descriptor`'s, the tuning at subscribe time.
     public static func fftRows(
         _ frames: AsyncThrowingStream<Leyline_V1_Frame, any Error>,
         format: Leyline_V1_FftBinFormat, buffer: Int,
+        descriptor: Leyline_V1_StreamDescriptor = Leyline_V1_StreamDescriptor(),
         onTermination: @escaping @Sendable () async -> Void = {}
     ) -> AsyncThrowingStream<FFTRow, any Error> {
         let (rows, continuation) = AsyncThrowingStream<FFTRow, any Error>.makeStream(
@@ -45,11 +69,15 @@ public enum BulkDecode {
         let task = Task {
             do {
                 for try await frame in frames {
+                    let own = frame.centerHz != 0 && frame.spanHz != 0
                     continuation.yield(
                         FFTRow(
                             seq: frame.seq, time: frame.time,
                             levelsDB: fftLevels(frame.payload, format: format),
-                            gap: frame.hasGap ? frame.gap : nil))
+                            gap: frame.hasGap ? frame.gap : nil,
+                            centerHz: own ? frame.centerHz : descriptor.centerHz,
+                            spanHz: own ? frame.spanHz : descriptor.spanHz,
+                            tuningGeneration: frame.tuningGeneration))
                 }
                 continuation.finish()
             } catch {
@@ -163,7 +191,7 @@ extension DaemonConnection {
         let sub = try await subscribe(req, buffer: buffer)
         let rows = BulkDecode.fftRows(
             sub.frames, format: sub.descriptor.fft.binFormat, buffer: buffer,
-            onTermination: { await sub.unsubscribe() })
+            descriptor: sub.descriptor, onTermination: { await sub.unsubscribe() })
         return (sub.descriptor, rows)
     }
     /// The spectrum of a channel's audio (docs/design/audio-meters.md, "The stream"): rows of dB
@@ -192,7 +220,7 @@ extension DaemonConnection {
         let sub = try await subscribe(req, buffer: buffer)
         let rows = BulkDecode.fftRows(
             sub.frames, format: sub.descriptor.fft.binFormat, buffer: buffer,
-            onTermination: { await sub.unsubscribe() })
+            descriptor: sub.descriptor, onTermination: { await sub.unsubscribe() })
         return (sub.descriptor, rows)
     }
 }

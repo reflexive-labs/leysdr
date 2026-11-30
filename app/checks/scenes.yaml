@@ -2522,3 +2522,34 @@ scenes:
       - {cmd: state, expect: {popover: device_menu}}
       - {cmd: ax, name: menu, window: popover}
       - {cmd: snapshot, name: menu}
+
+  # The waterfall's history (docs/dev/app.md, "Palette"): its rows are ROW_MAX, one level epoch
+  # holds across the fixture's overs and across a mode, a bandwidth and a squelch change, and
+  # View > Re-level Waterfall begins another, which settles in about a second. The file radio
+  # cannot move its centre, so the rows after a retune (drawn where they were captured, the first
+  # quarter second a gap) are checked by `WaterfallRowsTests` and were looked at on a real radio;
+  # the waterfall is masked in the pictures, so `state.waterfall` says what it holds.
+  - name: waterfall-levels
+    covers: [SpectrumFeed.swift, WaterfallView.swift, WaterfallShader.swift, WaterfallRows.swift,
+      Streams.swift, SpectrumView.swift, SpectrumFold.swift]
+    fixtures: [{name: scene_gmrs}]
+    stage:
+      place: radio
+      settle: 3
+    app:
+      - {cmd: state, expect: {waterfall.accumulation: ROW_MAX, waterfall.epochs: 1, waterfall.epoch_reason: first, waterfall.settled: true, waterfall.gap_rows: 0, waterfall.centers_hz.0: 462650000}}
+      - {cmd: menu, menu: "Tune>Mode>AM"}
+      - {cmd: wait, seconds: 1}
+      - {cmd: state, expect: {mode: AM, waterfall.epochs: 1}}
+      - {cmd: menu, menu: "Tune>Mode>WFM"}
+      - {cmd: wait, seconds: 1}
+      - {cmd: ley, args: [set, squelch, "-40"]}
+      - {cmd: menu, menu: "Tune>Mode>NFM"}
+      - {cmd: wait, seconds: 1}
+      - {cmd: menu, menu: "Tune>Bandwidth>25 kHz"}
+      - {cmd: wait, seconds: 1}
+      - {cmd: state, expect: {mode: NFM, bandwidth_hz: 25000, waterfall.epochs: 1, waterfall.epoch_reason: first}, expect_log: "!level epoch 1"}
+      - {cmd: menu, menu: "View>Re-level Waterfall"}
+      - {cmd: wait, seconds: 2, expect_log: ["re-level asked", "level epoch 1 \\(relevel\\)", "level epoch 1 floor"]}
+      - {cmd: state, expect: {waterfall.epochs: 2, waterfall.epoch_reason: relevel, waterfall.settled: true, waterfall.gap_rows: 0}}
+      - {cmd: snapshot, name: relevelled}

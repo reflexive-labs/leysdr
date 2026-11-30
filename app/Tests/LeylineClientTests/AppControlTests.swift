@@ -180,12 +180,12 @@ final class AppControlTests: XCTestCase {
                 "log_names", "mode", "muted", "notices", "on_air_entry", "open_rows", "place",
                 "popover", "selected_part", "selected_recording_channel", "settings_open", "sink",
                 "sort", "tooltip", "transport", "tuned_hz", "tuned_row", "tuned_rows", "view",
-                "volume", "waterfall_tags", "window",
+                "volume", "waterfall", "waterfall_tags", "window",
             ])
         for key in [
             "alert", "assistant", "capture", "filter_caret", "tooltip", "transport", "view",
             "volume", "window", "tuned_row", "on_air_entry", "log_names", "decoders",
-            "waterfall_tags", "decoding_rows", "claims",
+            "waterfall_tags", "decoding_rows", "claims", "waterfall",
         ] {
             XCTAssertTrue(back[key] is NSNull, key)
         }
