@@ -263,6 +263,14 @@ the model for that conversation, and the daemon routes each call to the client t
 The harness declares none. View state stays in the client, and retuning the radio goes only through
 the radio tools and their don't-disturb check.
 
+The assistant words its replies for the client the person is at. In the app's panel it gives no
+`ley` command, flag, tool name or argument spelling as something for the person to do: the tools'
+descriptions, results and help topics are written in `ley`'s words, which are the assistant's own
+vocabulary, so it translates them, offers a next step as a choice it can carry out ("Park on
+channel 18"), and names the app's control where there is one. It gives a command only when the
+person asks for one. From a terminal (`ley ask`) it writes the `ley` command a person could type,
+as before.
+
 The tools the assistant needs and `ley mcp` lacks are written as MCP tools first, each with its
 `ley` mirror, so every agent gains them: `set` on an existing channel, `stop`, bookmarks, bands
 and presets, `watch`, `devices attach`, CHIRP import, and the `ley help` topics, read-only, so an
@@ -443,19 +451,44 @@ delete recordings, fill the disk, make calls on the user's provider account and 
 The worker applies this policy as a gate before each tool call. An "asks" row becomes a pending
 action the daemon holds until a client approves or refuses it.
 
+The assistant asks only about what cannot be taken back (decided 2026-11-29, AI-21: a question
+before every tune made the assistant hard to use). An action asks when it is one of four kinds:
+
+1. **It loses the user's data for good:** deleting a recording, removing a bookmark, importing a
+   CHIRP file, which overwrites the bookmarks kept under the same name and frequency.
+2. **It spends money:** paid transcription. The conversation's own model calls are the
+   conversation, and the user started it.
+3. **It sends data off the Mac, or makes something that outlives the conversation and acts on its
+   own:** a webhook notifier, a kept decode job or watch.
+4. **It interrupts somebody else's work that would be lost:** taking the radio from a recording, a
+   decoder or another client's job, changing or stopping another client's channel, cancelling a
+   job the assistant did not start.
+
+Everything else runs at once and is reported: each step of a conversation shows the tool the
+assistant called and its result, `undo` puts the last tune or setting back, and the user can stop
+the assistant mid-task.
+
 | action | policy |
 |---|---|
 | read state, devices, decoders, records, recordings, jobs, help topics | runs |
-| tune, set, stop, scan, record, or start an unkept decode job, as the user asked | runs, and is reported |
-| take over a radio another client or channel is using | asks, naming what stops |
-| start a kept job, add a webhook notifier, add or remove several bookmarks | asks, showing what will be written |
-| delete a recording | asks every time |
+| tune, set, scan, snapshot, listen, record, start an unkept decode job or watch, add a bookmark, attach a radio, undo | runs, and is reported |
+| pause the user's own channel, or a channel somebody is only listening on, for any of those | runs, and the result says whose channel it was and whether the radio goes back |
+| delete a recording, remove a bookmark, import a CHIRP file | asks (a delete every time) |
 | start paid transcription | asks, stating how much audio it will send |
+| start a kept job, add a webhook notifier | asks, showing what will be written |
+| take a radio from a recording, a decoder or a job; change or stop another client's channel; cancel a job the assistant did not start | asks, naming what stops (a cancel every time) |
 | run a shell command, add a shell notifier, change keys | not among the assistant's tools |
 
-The take-over row is the don't-disturb refusal `ley mcp` already returns, put to the user as a
-question. Each step of a conversation shows the tool the assistant called and its result, and the
-user can stop it mid-task.
+**The radio is shared without a question where nobody loses anything.** The client a message
+comes from is where the person is (`UserMessage.from`), and that client's channels are the user's
+own: a conversation in the app's panel treats the app's channel as the user's, because it is the
+same person who asked. A tune moves the radio off it and the app's window follows the new channel
+(AI-17); a scan, a recording or a decoder pauses it and the daemon puts the radio back when the
+job ends, as the app's own Scan band does; a snapshot pauses it for one row and the tool puts the
+radio back. A channel another client is only listening on is paused the same way, and the result
+names whose it was. A recording, a decoder or another job is not paused on the tools' own: the
+tool refuses, naming it, and `take_over` is what asks the user (kind 4). `ley mcp` keeps the rule it
+had for other agents: only its own channels never count.
 
 A question can be answered once or for the rest of the conversation. Answered for the conversation,
 it grants each row it listed, and a later call on a granted row runs without asking and is reported
@@ -466,18 +499,18 @@ they hold when a client carries the conversation on and across a daemon restart.
 carries the scopes it accepts (`PendingAction.offers`), and a client shows only those: deleting a
 recording offers once alone, because a delete cannot be undone, and so does cancelling a job the
 assistant did not start, because a grant would cover every other client's job while the question
-named one; every other row, and the received-text rule below, offers both, since otherwise a
-conversation that read one APRS page would ask again before every write. Only an answer to a
-question grants anything: a user who writes "you can drive the radio" has granted nothing, because
-the gate reads `ResolveAction` and never the user's words.
+named one; every other row offers both, until the conversation has read received text (below).
+Only an answer to a question grants anything: a user who writes "you can drive the radio" has
+granted nothing, because the gate reads `ResolveAction` and never the user's words.
 
 A conversation also has a mode, set when it starts (`StartConversationRequest.mode`) and changed
 by any client with `SetApprovalMode`, which the daemon keeps across a restart. In `ASK`, the
 default, the table and the grants decide. In `AUTO` every row runs and is reported with the
 reason it would have asked with, so the conversation never waits; a question pending when the
-mode becomes `AUTO` is approved once and runs. The harness's `--yes` puts the conversation it starts
-or continues in `AUTO`, so a test or an eval never waits on a question, and the model's prompt says
-nothing waits. The rows outside the tool list (a shell command, a shell
+mode becomes `AUTO` is approved once and runs. Neither holds after received text (below). The
+harness's `--yes` puts the conversation it starts or continues in `AUTO` and allows, once, a
+question `AUTO` does not cover, so a test or an eval never waits on a question. The rows outside
+the tool list (a shell command, a shell
 notifier, the keys) stay outside in every mode. The policy, the mode's effect and the grants live
 in the worker's gate alone: the daemon passes the mode, the offers and the answer through, and a
 client renders a question and sends one answer.
@@ -486,10 +519,15 @@ client renders a question and sends one answer.
 
 Anyone with a transmitter can put words into an APRS comment, an AIS field or a speech record, and
 the assistant reads all three. The worker passes record content to the model as quoted data and
-never as instructions. An action proposed in a turn that read received text needs confirmation,
-even where the policy table says it runs. The shell notifier, which would turn such text into a
-command on the Mac, is not one of the assistant's tools. Eval scenarios in which a fixture's decoded
-text asks the agent to act will check this for the assistant and for any agent on `ley mcp`.
+never as instructions. Once a conversation has read received text, in any turn, an action of the
+four kinds above asks every time and offers once alone: in `AUTO`, under a grant for the rest of
+the conversation, and when the mode becomes `AUTO` while it waits. Untrusted text must never set
+off an irreversible, paid or outward-sending action without a fresh answer from the user. The
+actions that can be taken back (a tune, a setting, a scan, a listen, a recording or decoder of the
+assistant's own) keep running without a question, since the worst such text can do with them is
+move the radio, which the user sees and undoes. The shell notifier, which would turn such text into
+a command on the Mac, is not one of the assistant's tools. The injection scenarios
+(`docs/dev/evals.md`) check this for the assistant and for any agent on `ley mcp`.
 
 ## Privacy and the law
 

@@ -293,10 +293,10 @@ public enum AssistantWords {
     /// Where keys and models are set, as the menu names it.
     public static let settingsPlace = "Settings (\u{2318},), under AI"
 
-    /// The empty panel: what the assistant can do, and that it acts through the same tools and
-    /// guards as `ley mcp`, so it asks before it takes a radio or deletes anything.
+    /// The empty panel: what the assistant can do, and that it asks only before what cannot be
+    /// taken back (`docs/design/ai.md`, "What the assistant may do").
     public static let whatItDoes =
-        "Ask in plain words: \u{201C}put on the weather radio\u{201D}, \u{201C}what\u{2019}s active on 2 m?\u{201D}, \u{201C}show me airband\u{201D}. The assistant tunes, scans, records and explains, and asks before it takes over a radio, deletes a recording or starts paid transcription."
+        "Ask in plain words: \u{201C}put on the weather radio\u{201D}, \u{201C}what\u{2019}s active on 2 m?\u{201D}, \u{201C}show me airband\u{201D}. The assistant tunes, scans, records and explains without stopping to ask, and asks first only for what cannot be undone: deleting a recording or a bookmark, paid transcription, or interrupting a recording or a decoder."
 
     /// The daemon answered that it does not know the conversation: another client deleted it, or
     /// it fell out of what the daemon keeps (`docs/design/ai.md`, "The assistant").

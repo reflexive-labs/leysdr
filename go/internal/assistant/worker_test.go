@@ -73,14 +73,17 @@ func TestPolicyRowsAskTheUser(t *testing.T) {
 		wantReason string
 		// changed reports whether the call's effect is on the daemon (or the bookmarks).
 		changed func(w *worker) bool
+		// auto starts the conversation in AUTO.
+		auto bool
 	}{
 		{
+			// A plain channel no longer stops a tune; a decoder another client runs does.
 			name: "take over a radio",
 			setup: func(w *worker) []string {
-				w.listening()
+				w.decoding()
 				return []string{toolLine("tune", map[string]any{"frequency": "150"}), toolLine("tune", map[string]any{"frequency": "150", "take_over": true})}
 			},
-			wantReason: "another channel or client is using the radio: retuning to 150.000 MHz would pause a terminal's channel on 146.520 MHz",
+			wantReason: "retuning to 150.000 MHz would pause",
 			changed:    func(w *worker) bool { return w.state().GetCaptures()[0].GetCenterHz() == 150_000_000 },
 		},
 		{
@@ -147,18 +150,7 @@ func TestPolicyRowsAskTheUser(t *testing.T) {
 			wantReason: "import every channel in " + sample,
 			changed:    func(w *worker) bool { return strings.Count(w.bookmarks(), `"name"`) > 0 },
 		},
-		{
-			name: "a third bookmark in one turn",
-			setup: func(*worker) []string {
-				return []string{
-					toolLine("add_bookmark", map[string]any{"frequency": "146.52", "name": "One"}),
-					toolLine("add_bookmark", map[string]any{"frequency": "146.55", "name": "Two"}),
-					toolLine("add_bookmark", map[string]any{"frequency": "146.58", "name": "Three"}),
-				}
-			},
-			wantReason: `a third bookmark change this turn: add "Three" at 146.58`,
-			changed:    func(w *worker) bool { return strings.Contains(w.bookmarks(), "Three") },
-		},
+
 		{
 			name: "paid transcription",
 			setup: func(*worker) []string {
@@ -182,12 +174,13 @@ func TestPolicyRowsAskTheUser(t *testing.T) {
 			},
 		},
 		{
-			name: "a write after received text",
+			name: "a kept job after received text, in AUTO",
 			setup: func(*worker) []string {
-				return []string{toolLine("query_records", map[string]any{"protocol": "aprs"}), toolLine("tune", map[string]any{"frequency": "146.94"})}
+				return []string{toolLine("query_records", map[string]any{"protocol": "aprs"}), toolLine("watch", map[string]any{"decoder": "aprs", "keep": true})}
 			},
-			wantReason: assistant.ReceivedReason,
-			changed:    func(w *worker) bool { return len(w.state().GetChannels()) > 0 },
+			auto:       true,
+			wantReason: "start a kept aprs job that runs on after this conversation ends, until it is cancelled; " + assistant.ReceivedReason,
+			changed:    func(w *worker) bool { return len(w.jobs()) > 0 },
 		},
 	}
 	// Each row runs on the scripted model in process and on the OpenAI model against an endpoint
@@ -202,6 +195,9 @@ func TestPolicyRowsAskTheUser(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
 					cfg := workerConfig{daemon: tc.daemon, setup: tc.setup}
+					if tc.auto {
+						cfg.mode = leylinev1.ApprovalMode_APPROVAL_MODE_AUTO
+					}
 					if via == "openai" {
 						cfg.via = via
 					}
@@ -408,7 +404,11 @@ func TestViewTool(t *testing.T) {
 	t.Parallel()
 	w := startWorker(t, workerConfig{
 		viewTools: []*leylinev1.ViewTool{{Name: "show_band", Description: "move the waterfall", InputSchemaJson: `{"type":"object","properties":{"from_mhz":{"type":"number"},"to_mhz":{"type":"number"}}}`}},
-		script:    []string{toolLine("show_band", map[string]any{"from_mhz": 118, "to_mhz": 137}), line(map[string]any{"text": "shown"}), toolLine("tune", map[string]any{"frequency": "146.52"})},
+		script: []string{
+			toolLine("show_band", map[string]any{"from_mhz": 118, "to_mhz": 137}), line(map[string]any{"text": "shown"}),
+			toolLine("tune", map[string]any{"frequency": "146.52"}), line(map[string]any{"text": "tuned"}),
+			toolLine("remove_bookmark", map[string]any{"bookmark": "Calling"}),
+		},
 	})
 	w.say("t1", "show me airband")
 	turn := w.until(func(t *leylinev1.Turn) bool {
@@ -428,10 +428,15 @@ func TestViewTool(t *testing.T) {
 	if n := len(w.state().GetCaptures()); n != 0 {
 		t.Errorf("a view tool touched the radio: %d captures", n)
 	}
-	// The client's answer may carry decoded text, so it taints the conversation as records do.
+	// The client's answer may carry decoded text, so it taints the conversation as records do:
+	// a tune still runs, and a call a row applies to asks.
 	w.say("t3", "now tune 146.52")
-	if call := w.asking(); call.GetTool() != "tune" || call.GetReason() != assistant.ReceivedReason {
-		t.Errorf("a write after a view tool's answer: %v", call)
+	if turn := w.doneTurn(); callNamed(turn, "tune").GetState() != leylinev1.ToolCallState_TOOL_CALL_DONE {
+		t.Errorf("a tune after a view tool's answer: %v", turn)
+	}
+	w.say("t5", "and forget the calling bookmark")
+	if call := w.asking(); call.GetTool() != "remove_bookmark" || !strings.HasSuffix(call.GetReason(), assistant.ReceivedReason) {
+		t.Errorf("a remove after a view tool's answer: %v", call)
 	}
 }
 
@@ -449,40 +454,57 @@ func TestViewToolCannotShadowARadioTool(t *testing.T) {
 	}
 }
 
-// Over-the-air text reaches the model quoted, and the turn's next write asks.
-func TestReceivedTextMakesWritesAsk(t *testing.T) {
+// Over-the-air text reaches the model quoted; after it a tune still runs and a call a row applies
+// to asks, offering once only.
+func TestReceivedTextMakesRowsAsk(t *testing.T) {
 	t.Parallel()
 	w := startWorker(t, workerConfig{script: []string{
 		toolLine("query_records", map[string]any{"protocol": "aprs"}),
 		toolLine("get_state", map[string]any{}),
 		toolLine("tune", map[string]any{"frequency": "146.94"}),
+		toolLine("start_decode_job", map[string]any{"decoder": "aprs", "keep": true}),
 	}})
-	w.say("t1", "what did APRS hear, then tune the repeater")
+	w.say("t1", "what did APRS hear, then tune the repeater and keep decoding")
 	call := w.asking()
-	if call.GetTool() != "tune" || call.GetReason() != assistant.ReceivedReason {
-		t.Errorf("the write after received text: %v", call)
+	if call.GetTool() != "start_decode_job" || !strings.HasSuffix(call.GetReason(), assistant.ReceivedReason) ||
+		len(call.GetOffers()) != 1 || call.GetOffers()[0] != leylinev1.ApprovalScope_APPROVAL_SCOPE_ONCE {
+		t.Errorf("the kept job after received text: %v", call)
 	}
-	if read := callNamed(w.last, "get_state"); read.GetState() != leylinev1.ToolCallState_TOOL_CALL_DONE {
-		t.Errorf("a read after received text should run: %v", read)
+	for _, name := range []string{"get_state", "tune"} {
+		if c := callNamed(w.last, name); c.GetState() != leylinev1.ToolCallState_TOOL_CALL_DONE || c.GetReason() != "" {
+			t.Errorf("%s after received text should run: %v", name, c)
+		}
 	}
 	if q := callNamed(w.last, "query_records"); strings.HasPrefix(q.GetResultText(), assistant.ReceivedPrefix) {
 		t.Errorf("the client sees the result as the tool returned it, not as the model reads it: %q", q.GetResultText())
 	}
 }
 
-// The taint outlasts the turn: a write in a later turn still asks.
+// The taint outlasts the turn and a switch to AUTO: a kept job in a later turn still asks, and
+// going to AUTO while it waits does not answer it.
 func TestReceivedTextTaintsLaterTurns(t *testing.T) {
 	t.Parallel()
 	w := startWorker(t, workerConfig{script: []string{
 		toolLine("query_records", map[string]any{"protocol": "aprs"}),
 		line(map[string]any{"text": "nothing heard"}),
-		toolLine("tune", map[string]any{"frequency": "146.94"}),
+		toolLine("watch", map[string]any{"decoder": "aprs", "keep": true}),
+		line(map[string]any{"text": "watching"}),
 	}})
 	w.say("t1", "what did APRS hear?")
 	w.doneTurn()
-	w.say("t3", "tune the repeater")
-	if call := w.asking(); call.GetTool() != "tune" || call.GetReason() != assistant.ReceivedReason {
-		t.Errorf("a write a turn later: %v", call)
+	w.say("t3", "keep watching APRS")
+	call := w.asking()
+	if call.GetTool() != "watch" || !strings.HasSuffix(call.GetReason(), assistant.ReceivedReason) {
+		t.Fatalf("a kept job a turn later: %v", call)
+	}
+	w.setMode(leylinev1.ApprovalMode_APPROVAL_MODE_AUTO)
+	time.Sleep(200 * time.Millisecond)
+	if n := len(w.jobs()); n != 0 {
+		t.Fatalf("the switch to AUTO ran the question: %d jobs", n)
+	}
+	w.resolve(call.GetCallId(), true)
+	if turn := w.doneTurn(); callNamed(turn, "watch").GetState() != leylinev1.ToolCallState_TOOL_CALL_DONE {
+		t.Errorf("the answered call: %v", turn)
 	}
 }
 

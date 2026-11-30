@@ -83,8 +83,10 @@ func (srv *mcpServer) record(ctx context.Context, _ *mcp.CallToolRequest, in rec
 	}
 	cfg := o.config()
 	var note string
-	if !cfg.TakeOver && srv.onlyOurs(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Record{Record: cfg}}) {
-		cfg.TakeOver, note = true, onlyOursNote
+	if !cfg.TakeOver {
+		if ok, n := srv.goesAhead(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Record{Record: cfg}}); ok {
+			cfg.TakeOver, note = true, n
+		}
 	}
 	if in.DryRun {
 		return srv.dryRun(ctx, st, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Record{Record: cfg}},

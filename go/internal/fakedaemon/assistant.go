@@ -38,9 +38,11 @@ type AssistantStep struct {
 	// it is DONE with ResultApproved at once, its reason set, and allowed_by naming the call whose
 	// answer granted it (none in AUTO). Row is the policy row the worker would grant, one of
 	// assistant.Rows, so a grant for a take-over by tune covers one by scan; empty, the tool
-	// stands in for it.
+	// stands in for it. Fresh makes it wait in AUTO and under a grant too, as the worker's gate
+	// does for a row once the conversation has read received text.
 	Ask, Reason, ResultApproved, Row string
 	Offers                           []leylinev1.ApprovalScope
+	Fresh                            bool
 	// View adds a view tool call that waits for AnswerViewTool, which supplies its result.
 	View string
 	// Fail marks the turn done and fails the conversation with INTERNAL and this message, as a
@@ -344,7 +346,7 @@ func (d *Daemon) applyStepLocked(fc *fakeConversation, step AssistantStep, by *l
 		addCall(step.Tool, leylinev1.ToolCallState_TOOL_CALL_RUNNING)
 	case step.Ask != "":
 		granter, granted := fc.grants[step.row()]
-		if granted || fc.conv.Mode == leylinev1.ApprovalMode_APPROVAL_MODE_AUTO {
+		if !step.Fresh && (granted || fc.conv.Mode == leylinev1.ApprovalMode_APPROVAL_MODE_AUTO) {
 			c := addCall(step.Ask, leylinev1.ToolCallState_TOOL_CALL_DONE)
 			c.Reason, c.ResultText, c.AllowedBy = step.Reason, step.ResultApproved, granter
 			break

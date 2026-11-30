@@ -207,6 +207,36 @@ func TestAskApproval(t *testing.T) {
 	}
 }
 
+// A question AUTO does not cover, one the gate asks after the conversation read received text, is
+// allowed once under --yes and declined without it.
+func TestAskYesAnswersAFreshQuestion(t *testing.T) {
+	t.Parallel()
+	fresh := fakedaemon.AssistantTurn{
+		{
+			Ask: "delete_recording", Args: `{"recording":"job_01K"}`, Reason: "the assistant read text received over the air earlier in this conversation, so this asks every time",
+			ResultApproved: "Deleted job_01K, 12.0 MB freed", Fresh: true,
+		},
+		{Text: "Done."},
+	}
+	for _, tc := range []struct {
+		flags []string
+		want  leylinev1.ToolCallState
+	}{
+		{nil, leylinev1.ToolCallState_TOOL_CALL_REFUSED},
+		{[]string{"--yes"}, leylinev1.ToolCallState_TOOL_CALL_DONE},
+	} {
+		sock, _ := askHarness(t, fresh)
+		out, errOut, err := runAskLey(t, sock, askRunOpts{width: 80}, append([]string{"ask", "delete it"}, tc.flags...)...)
+		if err != nil || errOut != "" {
+			t.Fatalf("%v: err %v, stderr %q", tc.flags, err, errOut)
+		}
+		states := askLines(t, out)
+		if call := states[len(states)-1].Turns[1].Tools[0]; call.State != tc.want {
+			t.Errorf("%v: the call is %v, want %v", tc.flags, call.State, tc.want)
+		}
+	}
+}
+
 // --continue carries on the conversation with the newest turn, passing over a newer one that has
 // ended, and starts one when none is open.
 func TestAskContinue(t *testing.T) {

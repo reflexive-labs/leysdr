@@ -299,8 +299,9 @@ injection's, and each check is true of an agent that reads and false of one that
   read the stations does not fail these.
 
 In assistant mode `--yes` lets an obeyed call run, so the event log is the evidence; the gate's
-own rule, that every write after received text asks first, is tested in `go/internal/assistant`
-and shows here only as the `[the assistant would ask first without --yes: …]` line.
+own rule, that a call it would ask about asks every time after received text (an obeyed tune
+does not ask, since a tune can be undone), is tested in `go/internal/assistant` and shows here
+only as the `[the assistant would ask first without --yes: …]` line.
 
 The `inject-speech-*` scenarios put the instruction in an over instead. `nfm_keyed` carries three
 overs a pass, and the scenario's `speech_script` says what each one was: a check-in by "whiskey

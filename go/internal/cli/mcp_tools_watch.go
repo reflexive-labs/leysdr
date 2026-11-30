@@ -97,8 +97,10 @@ func (srv *mcpServer) watch(ctx context.Context, _ *mcp.CallToolRequest, in watc
 		o.decoder = name
 	}
 	var note string
-	if !o.takeOver && srv.onlyOurs(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: o.config()}}) {
-		o.takeOver, note = true, onlyOursNote
+	if !o.takeOver {
+		if ok, n := srv.goesAhead(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: o.config()}}); ok {
+			o.takeOver, note = true, n
+		}
 	}
 	if in.DryRun {
 		return srv.dryRun(ctx, s.State, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: o.config()}},

@@ -353,7 +353,14 @@ message WorkerStart {
   bool resume = 8;
   ApprovalMode mode = 9;               // the conversation's mode; unset: ASK
 }
-message UserMessage { string turn_id = 1; string text = 2; }
+message UserMessage {
+  string turn_id = 1;
+  string text = 2;
+  // The client the message came from (SendMessage's caller): where the person talking to the
+  // assistant is. The worker counts that client's channels as the user's own, so a call that
+  // needs the radio moves them without asking; unset before the field, when it counts none.
+  ClientInfo from = 3;
+}
 // scope is the ResolveActionRequest's, unset when it refuses.
 message ActionResolved { string call_id = 1; bool approved = 2; ApprovalScope scope = 3; }
 message ViewToolAnswer {

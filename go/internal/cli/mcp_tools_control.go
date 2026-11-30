@@ -213,8 +213,13 @@ func (srv *mcpServer) stopRadio(ctx context.Context, s *verbSession, deviceSel s
 // call would do to them and action what take_over would go ahead and do.
 func (srv *mcpServer) othersChannels(st *leylinev1.GetStateResponse, chs []*leylinev1.Channel, effect, action string) error {
 	var who []string
+	var user string
+	if srv.user != nil {
+		// On the assistant's server the user's own channels are theirs to change (mcp_assistant.go).
+		user = srv.user().GetClientId()
+	}
 	for _, ch := range chs {
-		if ch.GetOwner().GetClientId() == srv.client.ClientID() {
+		if owner := ch.GetOwner().GetClientId(); owner == srv.client.ClientID() || (user != "" && owner == user) {
 			continue
 		}
 		who = append(who, fmt.Sprintf("%s (%s, %s)", ch.GetChannelId(), channelFreqLabel(st, ch), clientLabel(ch.GetOwner())))

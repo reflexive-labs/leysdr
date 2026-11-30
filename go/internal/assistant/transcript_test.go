@@ -197,7 +197,7 @@ func TestAMissingTranscriptStartsEmpty(t *testing.T) {
 	}
 }
 
-// Text received over the air in an earlier worker's turns still makes a write ask.
+// Text received over the air in an earlier worker's turns still makes a row ask.
 func TestAResumedWorkerKeepsTheReceivedTextRule(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "transcript.jsonl")
@@ -209,11 +209,11 @@ func TestAResumedWorkerKeepsTheReceivedTextRule(t *testing.T) {
 		text("assistant", "a packet"),
 	)
 	w := startWorker(t, workerConfig{
-		script:     []string{"{}", "{}", toolLine("tune", map[string]any{"frequency": "146.94"})},
+		script:     []string{"{}", "{}", toolLine("watch", map[string]any{"decoder": "aprs", "keep": true})},
 		transcript: path, resume: true,
 	})
-	w.say("t3", "tune the repeater")
-	if call := w.asking(); call.GetTool() != "tune" || call.GetReason() != assistant.ReceivedReason {
-		t.Errorf("a write after a resume: %v", call)
+	w.say("t3", "keep watching APRS")
+	if call := w.asking(); call.GetTool() != "watch" || !strings.HasSuffix(call.GetReason(), assistant.ReceivedReason) {
+		t.Errorf("a kept job after a resume: %v", call)
 	}
 }

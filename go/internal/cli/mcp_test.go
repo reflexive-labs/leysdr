@@ -88,7 +88,7 @@ func newMCPHarnessWith(t *testing.T, opts fakedaemon.Options) *mcpHarness {
 		TermWidth: func() int { return 80 }, TermHeight: func() int { return 24 }, ErrTermWidth: func() int { return 80 },
 	}
 	app.clientKind, app.clientLabel = "mcp", "ley mcp"
-	srv, err := newMCPServer(ctx, app)
+	srv, err := newMCPServer(ctx, app, nil)
 	if err != nil {
 		t.Fatalf("newMCPServer: %v", err)
 	}
@@ -1066,7 +1066,7 @@ func TestMCPSnapshotSaysHowMuchOfABandItCovers(t *testing.T) {
 func TestMCPNeedsADaemon(t *testing.T) {
 	sock := testutil.SocketPath(t, "gone.sock")
 	app := &App{Socket: sock, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, LookupEnv: func(string) (string, bool) { return "", false }}
-	_, err := newMCPServer(t.Context(), app)
+	_, err := newMCPServer(t.Context(), app, nil)
 	if exitCode(err) != ExitNotRunning || !strings.Contains(err.Error(), "not running") {
 		t.Errorf("want the exit-3 not-running error, got %v", err)
 	}

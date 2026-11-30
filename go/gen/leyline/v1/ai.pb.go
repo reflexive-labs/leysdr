@@ -2497,9 +2497,13 @@ func (x *WorkerStart) GetMode() ApprovalMode {
 }
 
 type UserMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TurnId        string                 `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	TurnId string                 `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Text   string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// The client the message came from (SendMessage's caller): where the person talking to the
+	// assistant is. The worker counts that client's channels as the user's own, so a call that
+	// needs the radio moves them without asking; unset before the field, when it counts none.
+	From          *ClientInfo `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2546,6 +2550,13 @@ func (x *UserMessage) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *UserMessage) GetFrom() *ClientInfo {
+	if x != nil {
+		return x.From
+	}
+	return nil
 }
 
 // scope is the ResolveActionRequest's, unset when it refuses.
@@ -3066,10 +3077,11 @@ const file_leyline_v1_ai_proto_rawDesc = "" +
 	"\x06socket\x18\x06 \x01(\tR\x06socket\x12'\n" +
 	"\x0ftranscript_path\x18\a \x01(\tR\x0etranscriptPath\x12\x16\n" +
 	"\x06resume\x18\b \x01(\bR\x06resume\x12,\n" +
-	"\x04mode\x18\t \x01(\x0e2\x18.leyline.v1.ApprovalModeR\x04mode\":\n" +
+	"\x04mode\x18\t \x01(\x0e2\x18.leyline.v1.ApprovalModeR\x04mode\"f\n" +
 	"\vUserMessage\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"v\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12*\n" +
+	"\x04from\x18\x03 \x01(\v2\x16.leyline.v1.ClientInfoR\x04from\"v\n" +
 	"\x0eActionResolved\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x1a\n" +
 	"\bapproved\x18\x02 \x01(\bR\bapproved\x12/\n" +
@@ -3240,50 +3252,51 @@ var file_leyline_v1_ai_proto_depIdxs = []int32{
 	38, // 28: leyline.v1.WorkerEvent.set_mode:type_name -> leyline.v1.SetMode
 	22, // 29: leyline.v1.WorkerStart.view_tools:type_name -> leyline.v1.ViewTool
 	0,  // 30: leyline.v1.WorkerStart.mode:type_name -> leyline.v1.ApprovalMode
-	1,  // 31: leyline.v1.ActionResolved.scope:type_name -> leyline.v1.ApprovalScope
-	0,  // 32: leyline.v1.SetMode.mode:type_name -> leyline.v1.ApprovalMode
-	19, // 33: leyline.v1.WorkerMessage.turn:type_name -> leyline.v1.Turn
-	40, // 34: leyline.v1.WorkerMessage.failure:type_name -> leyline.v1.WorkerFailure
-	41, // 35: leyline.v1.WorkerFailure.error:type_name -> leyline.v1.ErrorDetail
-	9,  // 36: leyline.v1.Credentials.SetCredential:input_type -> leyline.v1.SetCredentialRequest
-	10, // 37: leyline.v1.Credentials.DeleteCredential:input_type -> leyline.v1.CredentialRef
-	10, // 38: leyline.v1.Credentials.CheckCredential:input_type -> leyline.v1.CredentialRef
-	13, // 39: leyline.v1.Credentials.GetAIState:input_type -> leyline.v1.GetAIStateRequest
-	11, // 40: leyline.v1.Credentials.SetFeatureModel:input_type -> leyline.v1.FeatureModel
-	16, // 41: leyline.v1.Usage.GetUsage:input_type -> leyline.v1.GetUsageRequest
-	14, // 42: leyline.v1.Usage.ReportUsage:input_type -> leyline.v1.UsageReport
-	23, // 43: leyline.v1.Assistant.StartConversation:input_type -> leyline.v1.StartConversationRequest
-	24, // 44: leyline.v1.Assistant.SendMessage:input_type -> leyline.v1.SendMessageRequest
-	26, // 45: leyline.v1.Assistant.WatchConversation:input_type -> leyline.v1.WatchConversationRequest
-	27, // 46: leyline.v1.Assistant.ResolveAction:input_type -> leyline.v1.ResolveActionRequest
-	28, // 47: leyline.v1.Assistant.AnswerViewTool:input_type -> leyline.v1.AnswerViewToolRequest
-	25, // 48: leyline.v1.Assistant.StopTurn:input_type -> leyline.v1.ConversationRef
-	25, // 49: leyline.v1.Assistant.EndConversation:input_type -> leyline.v1.ConversationRef
-	30, // 50: leyline.v1.Assistant.ListConversations:input_type -> leyline.v1.ListConversationsRequest
-	25, // 51: leyline.v1.Assistant.DeleteConversation:input_type -> leyline.v1.ConversationRef
-	29, // 52: leyline.v1.Assistant.SetApprovalMode:input_type -> leyline.v1.SetApprovalModeRequest
-	7,  // 53: leyline.v1.Credentials.SetCredential:output_type -> leyline.v1.Credential
-	43, // 54: leyline.v1.Credentials.DeleteCredential:output_type -> leyline.v1.Empty
-	7,  // 55: leyline.v1.Credentials.CheckCredential:output_type -> leyline.v1.Credential
-	12, // 56: leyline.v1.Credentials.GetAIState:output_type -> leyline.v1.AIState
-	11, // 57: leyline.v1.Credentials.SetFeatureModel:output_type -> leyline.v1.FeatureModel
-	17, // 58: leyline.v1.Usage.GetUsage:output_type -> leyline.v1.GetUsageResponse
-	43, // 59: leyline.v1.Usage.ReportUsage:output_type -> leyline.v1.Empty
-	18, // 60: leyline.v1.Assistant.StartConversation:output_type -> leyline.v1.Conversation
-	18, // 61: leyline.v1.Assistant.SendMessage:output_type -> leyline.v1.Conversation
-	18, // 62: leyline.v1.Assistant.WatchConversation:output_type -> leyline.v1.Conversation
-	18, // 63: leyline.v1.Assistant.ResolveAction:output_type -> leyline.v1.Conversation
-	18, // 64: leyline.v1.Assistant.AnswerViewTool:output_type -> leyline.v1.Conversation
-	18, // 65: leyline.v1.Assistant.StopTurn:output_type -> leyline.v1.Conversation
-	18, // 66: leyline.v1.Assistant.EndConversation:output_type -> leyline.v1.Conversation
-	31, // 67: leyline.v1.Assistant.ListConversations:output_type -> leyline.v1.ListConversationsResponse
-	43, // 68: leyline.v1.Assistant.DeleteConversation:output_type -> leyline.v1.Empty
-	18, // 69: leyline.v1.Assistant.SetApprovalMode:output_type -> leyline.v1.Conversation
-	53, // [53:70] is the sub-list for method output_type
-	36, // [36:53] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	42, // 31: leyline.v1.UserMessage.from:type_name -> leyline.v1.ClientInfo
+	1,  // 32: leyline.v1.ActionResolved.scope:type_name -> leyline.v1.ApprovalScope
+	0,  // 33: leyline.v1.SetMode.mode:type_name -> leyline.v1.ApprovalMode
+	19, // 34: leyline.v1.WorkerMessage.turn:type_name -> leyline.v1.Turn
+	40, // 35: leyline.v1.WorkerMessage.failure:type_name -> leyline.v1.WorkerFailure
+	41, // 36: leyline.v1.WorkerFailure.error:type_name -> leyline.v1.ErrorDetail
+	9,  // 37: leyline.v1.Credentials.SetCredential:input_type -> leyline.v1.SetCredentialRequest
+	10, // 38: leyline.v1.Credentials.DeleteCredential:input_type -> leyline.v1.CredentialRef
+	10, // 39: leyline.v1.Credentials.CheckCredential:input_type -> leyline.v1.CredentialRef
+	13, // 40: leyline.v1.Credentials.GetAIState:input_type -> leyline.v1.GetAIStateRequest
+	11, // 41: leyline.v1.Credentials.SetFeatureModel:input_type -> leyline.v1.FeatureModel
+	16, // 42: leyline.v1.Usage.GetUsage:input_type -> leyline.v1.GetUsageRequest
+	14, // 43: leyline.v1.Usage.ReportUsage:input_type -> leyline.v1.UsageReport
+	23, // 44: leyline.v1.Assistant.StartConversation:input_type -> leyline.v1.StartConversationRequest
+	24, // 45: leyline.v1.Assistant.SendMessage:input_type -> leyline.v1.SendMessageRequest
+	26, // 46: leyline.v1.Assistant.WatchConversation:input_type -> leyline.v1.WatchConversationRequest
+	27, // 47: leyline.v1.Assistant.ResolveAction:input_type -> leyline.v1.ResolveActionRequest
+	28, // 48: leyline.v1.Assistant.AnswerViewTool:input_type -> leyline.v1.AnswerViewToolRequest
+	25, // 49: leyline.v1.Assistant.StopTurn:input_type -> leyline.v1.ConversationRef
+	25, // 50: leyline.v1.Assistant.EndConversation:input_type -> leyline.v1.ConversationRef
+	30, // 51: leyline.v1.Assistant.ListConversations:input_type -> leyline.v1.ListConversationsRequest
+	25, // 52: leyline.v1.Assistant.DeleteConversation:input_type -> leyline.v1.ConversationRef
+	29, // 53: leyline.v1.Assistant.SetApprovalMode:input_type -> leyline.v1.SetApprovalModeRequest
+	7,  // 54: leyline.v1.Credentials.SetCredential:output_type -> leyline.v1.Credential
+	43, // 55: leyline.v1.Credentials.DeleteCredential:output_type -> leyline.v1.Empty
+	7,  // 56: leyline.v1.Credentials.CheckCredential:output_type -> leyline.v1.Credential
+	12, // 57: leyline.v1.Credentials.GetAIState:output_type -> leyline.v1.AIState
+	11, // 58: leyline.v1.Credentials.SetFeatureModel:output_type -> leyline.v1.FeatureModel
+	17, // 59: leyline.v1.Usage.GetUsage:output_type -> leyline.v1.GetUsageResponse
+	43, // 60: leyline.v1.Usage.ReportUsage:output_type -> leyline.v1.Empty
+	18, // 61: leyline.v1.Assistant.StartConversation:output_type -> leyline.v1.Conversation
+	18, // 62: leyline.v1.Assistant.SendMessage:output_type -> leyline.v1.Conversation
+	18, // 63: leyline.v1.Assistant.WatchConversation:output_type -> leyline.v1.Conversation
+	18, // 64: leyline.v1.Assistant.ResolveAction:output_type -> leyline.v1.Conversation
+	18, // 65: leyline.v1.Assistant.AnswerViewTool:output_type -> leyline.v1.Conversation
+	18, // 66: leyline.v1.Assistant.StopTurn:output_type -> leyline.v1.Conversation
+	18, // 67: leyline.v1.Assistant.EndConversation:output_type -> leyline.v1.Conversation
+	31, // 68: leyline.v1.Assistant.ListConversations:output_type -> leyline.v1.ListConversationsResponse
+	43, // 69: leyline.v1.Assistant.DeleteConversation:output_type -> leyline.v1.Empty
+	18, // 70: leyline.v1.Assistant.SetApprovalMode:output_type -> leyline.v1.Conversation
+	54, // [54:71] is the sub-list for method output_type
+	37, // [37:54] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_leyline_v1_ai_proto_init() }

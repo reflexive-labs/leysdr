@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -405,6 +406,9 @@ func (srv *mcpServer) tune(ctx context.Context, _ *mcp.CallToolRequest, in tuneA
 		units.FormatFrequency(o.freq), strings.ToUpper(leyline.ModeName(o.mode)), sq, deviceName(s.device),
 		s.Channel.GetChannelId(), s.Capture.GetCaptureId())
 	switch {
+	case in.Keep && srv.user != nil:
+		// The assistant's words for it are its own tool's, not a command for the person.
+		fmt.Fprintln(app.Stdout, "kept: it runs on after this conversation ends, until the stop tool or the person ends it.")
 	case in.Keep:
 		fmt.Fprintln(app.Stdout, "kept: it runs on after this server exits; cancel it with 'ley stop'.")
 	default:
@@ -479,8 +483,10 @@ func (srv *mcpServer) scan(ctx context.Context, _ *mcp.CallToolRequest, in scanA
 		return nil, nil, err
 	}
 	var note string
-	if !o.takeOver && srv.onlyOurs(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Scan{Scan: o.config()}}) {
-		o.takeOver, note = true, onlyOursNote
+	if !o.takeOver {
+		if ok, n := srv.goesAhead(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Scan{Scan: o.config()}}); ok {
+			o.takeOver, note = true, n
+		}
 	}
 	if in.DryRun {
 		return srv.dryRun(ctx, s.State, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Scan{Scan: o.config()}},
@@ -679,15 +685,19 @@ func (srv *mcpServer) listenSummary(ctx context.Context, _ *mcp.CallToolRequest,
 			return nil, nil, toolError(err)
 		}
 	}
-	stop, err := s.openChannel(ctx, o, channelID)
+	teardown, err := s.openChannel(ctx, o, channelID)
 	if err != nil {
 		return nil, nil, toolError(err)
 	}
+	stop := sync.OnceFunc(teardown)
 	defer stop()
 	sum, err := summarise(ctx, s, dur)
 	if err != nil {
 		return nil, nil, toolError(err)
 	}
+	// The listen's channel goes first, so the radio is handed back with nothing of its own on it.
+	stop()
+	handedBack := srv.handBack(ctx, app, true)
 	raw, err := composite(map[string]any{
 		"channel": s.Channel, "transcript": sum.transcript, "meter": sum.meter, "tone": subAudibleOrNil(sum.tone),
 	})
@@ -695,7 +705,7 @@ func (srv *mcpServer) listenSummary(ctx context.Context, _ *mcp.CallToolRequest,
 		return nil, nil, err
 	}
 	// The count leads and a retune note follows, as tune's line does.
-	return jsonResult(sum.text(s, dur)+errb.String(), raw), nil, nil
+	return jsonResult(sum.text(s, dur)+errb.String()+handedBack, raw), nil, nil
 }
 
 func subAudibleOrNil(sa *leylinev1.SubAudible) any {
@@ -1042,8 +1052,9 @@ func (srv *mcpServer) snapshot(ctx context.Context, _ *mcp.CallToolRequest, in s
 			units.FormatFrequency(b.MinHz), units.FormatFrequency(b.MaxHz),
 			fmt.Sprintf("%.0f%%", 100*float64(row.SpanHz)/float64(b.WidthHz())))
 	}
-	// What the session said on the way (a retune) follows the row's own lines.
-	text += errb.String()
+	// What the session said on the way (a retune) follows the row's own lines, and then where
+	// the radio went afterwards.
+	text += errb.String() + srv.handBack(ctx, app, false)
 	res := jsonResult(text, raw)
 	if !in.NoImage {
 		png, err := renderSpectrumPNG(row.Bins, row.FloorDb, row.CenterHz, row.SpanHz, row.Peaks, bo.freq)
@@ -1295,6 +1306,7 @@ func (srv *mcpServer) listEntities(ctx context.Context, _ *mcp.CallToolRequest, 
 	window := trackWindow(silence)
 	job := runningDecodeJob(ctx, c, protocol)
 	started := false
+	var note string
 	if job == nil {
 		var deviceID string
 		if in.Device != "" {
@@ -1308,8 +1320,14 @@ func (srv *mcpServer) listEntities(ctx context.Context, _ *mcp.CallToolRequest, 
 			}
 			deviceID = d.GetDeviceId()
 		}
+		cfg := &leylinev1.DecodeConfig{Decoder: protocol, DeviceId: deviceID, TakeOver: in.TakeOver}
+		if !cfg.TakeOver {
+			if ok, n := srv.goesAhead(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: cfg}}); ok {
+				cfg.TakeOver, note = true, n
+			}
+		}
 		var err error
-		job, err = c.StartDecode(ctx, &leylinev1.DecodeConfig{Decoder: protocol, DeviceId: deviceID, TakeOver: in.TakeOver})
+		job, err = c.StartDecode(ctx, cfg)
 		if err != nil {
 			return nil, nil, toolError(decodeToolFailure(protocol, err))
 		}
@@ -1376,7 +1394,7 @@ fold:
 	if err != nil {
 		return nil, nil, err
 	}
-	return jsonResult(out.String(), raw), nil, nil
+	return jsonResult(out.String()+note, raw), nil, nil
 }
 
 type startDecodeJobArgs struct {
@@ -1422,8 +1440,10 @@ func (srv *mcpServer) startDecodeJob(ctx context.Context, _ *mcp.CallToolRequest
 		cfg.DeviceId = d.GetDeviceId()
 	}
 	var note string
-	if !cfg.TakeOver && srv.onlyOurs(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: cfg}}) {
-		cfg.TakeOver, note = true, onlyOursNote
+	if !cfg.TakeOver {
+		if ok, n := srv.goesAhead(ctx, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: cfg}}); ok {
+			cfg.TakeOver, note = true, n
+		}
 	}
 	if in.DryRun {
 		return srv.dryRun(ctx, s.State, &leylinev1.PlanRequest{Request: &leylinev1.PlanRequest_Decode{Decode: cfg}},

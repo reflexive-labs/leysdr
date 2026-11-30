@@ -82,8 +82,8 @@ stdin closes.`,
 			return assistant.Run(cmd.Context(), assistant.Options{
 				Stdin: app.Stdin, Stdout: app.Stdout, Stderr: app.Stderr, LookupEnv: app.LookupEnv,
 				Conversation: conversation,
-				NewToolServer: func(ctx context.Context, socket string) (*mcp.Server, func(), error) {
-					return NewAssistantToolServer(ctx, socket, app.LookupEnv, app.Stderr)
+				NewToolServer: func(ctx context.Context, socket string, user func() *leylinev1.ClientInfo) (*mcp.Server, func(), error) {
+					return NewAssistantToolServer(ctx, socket, user, app.LookupEnv, app.Stderr)
 				},
 			})
 		},

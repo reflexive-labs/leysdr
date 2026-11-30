@@ -213,6 +213,23 @@ final class AssistantServiceTests: XCTestCase {
         }
     }
 
+    /// The worker learns where the person is from each message: the sender's ClientInfo, which
+    /// it counts as the user's own client (docs/dev/assistant.md, "The radio and the user's own
+    /// channels").
+    func testAMessageTellsTheWorkerWhichClientSentIt() async throws {
+        try await withAssistant(scripts: ["end"]) { c, dir in
+            let started = try await self.start(c)
+            _ = try await self.send(c, started.conversationID, "scan gmrs")
+            var from: String?
+            for _ in 0..<250 {
+                from = try? String(contentsOfFile: dir + "/dump.1.t1.from", encoding: .utf8)
+                if from != nil { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTAssertEqual(from, "cli xctest \(testClientID)\n")
+        }
+    }
+
     // MARK: Turns
 
     func testATextTurnArrivesOnWatchAndADoneTurnIsIdle() async throws {

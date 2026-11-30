@@ -411,6 +411,11 @@ while true {
     guard let event = inbox.next() else { continue }
     // Only a user message starts a turn; anything else between turns has nothing to act on.
     guard case .user(let user)? = event.event else { continue }
+    if let dump = environment["FAKE_WORKER_DUMP"] {
+        // Who each message came from, one file per turn beside the dump.
+        let from = "\(user.from.kind) \(user.from.label) \(user.from.clientID)\n"
+        try? from.write(toFile: dump + ".\(user.turnID).from", atomically: true, encoding: .utf8)
+    }
     play(blockIndex < blocks.count ? blocks[blockIndex] : [], userTurnID: user.turnID)
     blockIndex += 1
     noteTurn("t\((Int(user.turnID.dropFirst()) ?? 0) + 1)")
