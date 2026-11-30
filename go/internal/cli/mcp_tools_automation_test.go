@@ -375,7 +375,7 @@ func TestMCPCarrierAutomation(t *testing.T) {
 		want []string
 	}{
 		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs"}}, "then": []any{map[string]any{"action": "listen"}}},
-			[]string{"GMRS is 5.200 MHz across", "gmrs-462 and gmrs-467"}},
+			[]string{"GMRS (462.5375 MHz to 467.7375 MHz) is too wide for one watch", "gmrs-462 and gmrs-467", "pick the part"}},
 		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462", "edge": "down"}}, "then": []any{map[string]any{"action": "listen"}}},
 			[]string{"edge up or both"}},
 		{map[string]any{"name": "x", "when": map[string]any{"carrier": map[string]any{"range": "gmrs-462"}}, "then": []any{map[string]any{"action": "notify", "to": "shell:say hi"}}},

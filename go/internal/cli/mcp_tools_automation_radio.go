@@ -317,9 +317,14 @@ func tooWide(err error, label string, parts []string, lo, hi uint64) error {
 		what = units.FormatFrequency(lo) + " to " + units.FormatFrequency(hi)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s is %s across, and the radio here cannot watch that much at once: %s. ", what, units.FormatFrequency(hi-lo), msg)
+	fmt.Fprintf(&b, "%s (%s to %s) is too wide for one watch: the daemon says the %s. ",
+		what, units.FormatFrequency(lo), units.FormatFrequency(hi), msg)
 	if len(parts) > 0 {
-		fmt.Fprintf(&b, "Watch one part per automation: %s (each fits), and make one automation for each part you want.", strings.Join(parts, " and "))
+		fmt.Fprintf(&b, "Its parts each fit: %s. Make one automation per part you want watched; with one radio they cannot all hold it at once, so pick the part the user means", strings.Join(parts, " and "))
+		if slices.Contains(parts, "gmrs-462") {
+			b.WriteString(" (gmrs-462 carries the simplex channels and the repeater outputs, which is where traffic is heard)")
+		}
+		b.WriteString(".")
 	} else {
 		b.WriteString("Give a narrower range or one band inside it; the scan tool sweeps a wide span, but only while a turn waits for it.")
 	}
@@ -359,15 +364,16 @@ func (srv *mcpServer) radioWords(st *leylinev1.GetStateResponse, a *leylinev1.Au
 	if a.GetWhen().GetCarrier() == nil || a.GetState() != leylinev1.AutomationState_AUTOMATION_ACTIVE {
 		return ""
 	}
-	since := ""
-	if r.GetSinceNs() != 0 {
-		since = " since " + clockOrDate(time.Unix(0, r.GetSinceNs()), now)
+	// "now" for a state just reached (the create's result), the time it began for an older one.
+	since := " now"
+	if at := time.Unix(0, r.GetSinceNs()); r.GetSinceNs() != 0 && now.Sub(at) > time.Minute {
+		since = " since " + clockOrDate(at, now)
 	}
 	switch {
 	case r == nil || r.GetDetail() == "" || r.GetDetail() == "starting":
 		return "it is starting its watch of the radio; list_automations says when it holds it."
 	case r.GetState() == leylinev1.AutomationRadio_HOLDING:
-		s := r.GetDetail() + " now" + since
+		s := r.GetDetail() + since
 		if others := srv.sharers(st, r.GetCaptureId(), a.GetAutomationId()); len(others) > 0 {
 			s += ", sharing the radio with " + joinAnd(others) + "; nothing was moved for it"
 		}
@@ -378,7 +384,7 @@ func (srv *mcpServer) radioWords(st *leylinev1.GetStateResponse, a *leylinev1.Au
 	if i := strings.Index(why, "; tries again every"); i > 0 {
 		why = why[:i]
 	}
-	s := "waiting for the radio" + since + ": " + srv.yoursIn(st, why)
+	s := "waiting for the radio" + strings.TrimSuffix(since, " now") + ": " + srv.yoursIn(st, why)
 	if in := srv.listenersInside(st, a.GetWhen().GetCarrier()); len(in) > 0 {
 		s += fmt.Sprintf(". %s inside the watched range, at the radio's centre, and a watch cannot look across the centre of the radio, so it waits rather than move it",
 			joinAnd(in))
