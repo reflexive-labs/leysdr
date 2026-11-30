@@ -120,7 +120,7 @@ final class AutomationWakeTests: XCTestCase {
     }
 
     func testAWakeWaitsForTheTurnOnAndGoesAfter() async throws {
-        try await withAutomations(scripts: ["heard\nsleep 800\nend\n\nheard\nend"]) { c in
+        try await withAutomations(scripts: ["heard\nsleep 2500\nend\n\nheard\nend"]) { c in
             let id = try await self.start(c)
             var message = Leyline_V1_SendMessageRequest()
             message.conversationID = id
