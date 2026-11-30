@@ -134,14 +134,14 @@ public struct MaxHold: Sendable {
     }
 }
 
-/// The noise floor the waterfall's cold end and the spectrum's axis are keyed from: a smoothed
+/// The noise floor the spectrum's axis and the channel readings are keyed from: a smoothed
 /// median, held. It is taken from the first median, falls as soon as the median is more than
 /// `slackDB` below it, and rises only once the median has stayed more than `slackDB` above it
-/// for `riseSeconds` on the capture's clock. Every row on screen is coloured from the current
-/// floor, so a floor that moved recoloured rows already drawn; a keyed handheld that clips the
-/// radio lifts the whole band's median with overload spurs for as long as it transmits, and a
-/// floor that followed at once recoloured the history on every press of PTT
-/// (docs/dev/app.md, "Palette and type"). A real change, a retune or a gain move, resets the fold,
+/// for `riseSeconds` on the capture's clock: a keyed handheld that clips the radio lifts the
+/// whole band's median with overload spurs for as long as it transmits, and a floor that followed
+/// at once moved the axis and the readings on every press of PTT. The waterfall's floors are not
+/// this one: each of its level epochs takes its own and freezes it (`LevelEpochs`,
+/// docs/dev/app.md, "Palette"). A real change, a retune or a gain move, resets the fold,
 /// so the floor is re-taken at once after one. The time is the rows' `SampleTime` and the capture's
 /// rate, never the wall clock (AGENTS.md, invariant 5); with the rate unknown the floor does not
 /// rise.

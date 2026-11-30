@@ -851,6 +851,70 @@ public struct ControlWaterfallTag: Sendable, Equatable, Codable {
     }
 }
 
+/// `state`'s `waterfall`: what the waterfall holds and the level terms it draws them with
+/// (`WaterfallRows`), so a check can see that a mode change left the floor alone and that a
+/// re-level began an epoch, which the masked picture cannot show.
+public struct ControlWaterfall: Sendable, Equatable, Codable {
+    /// Rows held.
+    public var rows: Int
+    /// Held rows drawn as a gap: the rows just after a move of the capture.
+    public var gapRows: Int
+    /// Level epochs begun since the feed started.
+    public var epochs: Int
+    /// Why the newest epoch began (`LevelEpochs.Reason`); null before the first row.
+    public var epochReason: String?
+    /// Whether the newest epoch's floor is measured and frozen.
+    public var settled: Bool
+    /// The floor the newest rows are coloured from, dBFS; null before the first row.
+    public var floorDB: Double?
+    /// The capture centres the held rows were captured at, newest first, each once.
+    public var centersHz: [UInt64]
+    /// The subscription's accumulation (`ROW_MAX`) and how many looks a row is the loudest of.
+    public var accumulation: String
+    public var looksPerRow: UInt32
+
+    enum CodingKeys: String, CodingKey {
+        case rows, epochs, settled, accumulation
+        case gapRows = "gap_rows"
+        case epochReason = "epoch_reason"
+        case floorDB = "floor_db"
+        case centersHz = "centers_hz"
+        case looksPerRow = "looks_per_row"
+    }
+
+    public init(rows: WaterfallRows, accumulation: String, looksPerRow: UInt32) {
+        let held = rows.heldSlots
+        self.rows = held.count
+        gapRows = held.filter { !rows.trusted[$0] }.count
+        epochs = rows.levels.begun
+        let current = rows.levels.current
+        epochReason = current?.reason.rawValue
+        settled = current?.settled ?? false
+        let floor = current.map { rows.levels.floorDB(of: $0.id) } ?? .nan
+        floorDB = floor.isNaN ? nil : Double(floor)
+        var centres: [UInt64] = []
+        for slot in held {
+            if let c = rows.geometry[slot]?.centerHz, !centres.contains(c) { centres.append(c) }
+        }
+        centersHz = centres
+        self.accumulation = accumulation
+        self.looksPerRow = looksPerRow
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(rows, forKey: .rows)
+        try c.encode(gapRows, forKey: .gapRows)
+        try c.encode(epochs, forKey: .epochs)
+        try c.encode(epochReason, forKey: .epochReason)
+        try c.encode(settled, forKey: .settled)
+        try c.encode(floorDB, forKey: .floorDB)
+        try c.encode(centersHz, forKey: .centersHz)
+        try c.encode(accumulation, forKey: .accumulation)
+        try c.encode(looksPerRow, forKey: .looksPerRow)
+    }
+}
+
 /// `state`'s result: the window's view state as `AppSession` holds it. Every key is written,
 /// null when absent, so a check can tell "no channel" from a key it misspelled.
 public struct ControlViewState: Sendable, Equatable, Codable {
@@ -942,6 +1006,8 @@ public struct ControlViewState: Sendable, Equatable, Codable {
     /// The tags the waterfall draws, newest first, while the Radio shows and View ▸ Show Decoded
     /// Names is on; null otherwise.
     public var waterfallTags: [ControlWaterfallTag]?
+    /// The waterfall's rows and level terms while there is a capture; null otherwise.
+    public var waterfall: ControlWaterfall?
     /// The tuned capture's claims as the Radio inspector lists them, in its order; null with no
     /// capture or none on it.
     public var claims: [ControlClaim]?
@@ -975,6 +1041,7 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         case decoders
         case decodingRows = "decoding_rows"
         case waterfallTags = "waterfall_tags"
+        case waterfall
         case claims
     }
 
@@ -995,9 +1062,10 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         libraryRows: [String] = [], decodeWith: [String] = [], decoded: [ControlDecodedRow] = [],
         decoders: ControlDecoders? = nil,
         decodingRows: [ControlDecodingRow]? = nil, waterfallTags: [ControlWaterfallTag]? = nil,
-        claims: [ControlClaim]? = nil
+        claims: [ControlClaim]? = nil, waterfall: ControlWaterfall? = nil
     ) {
         self.claims = claims
+        self.waterfall = waterfall
         self.decodeWith = decodeWith
         self.decoded = decoded
         self.decoders = decoders
@@ -1092,6 +1160,7 @@ public struct ControlViewState: Sendable, Equatable, Codable {
         try c.encode(decoders, forKey: .decoders)
         try c.encode(decodingRows, forKey: .decodingRows)
         try c.encode(waterfallTags, forKey: .waterfallTags)
+        try c.encode(waterfall, forKey: .waterfall)
         try c.encode(claims, forKey: .claims)
     }
 }
