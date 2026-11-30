@@ -157,9 +157,46 @@ func TestARadioWakeTaintsTheConversation(t *testing.T) {
 	}
 }
 
-// Somebody listening elsewhere on the only radio keeps it: on a radio that tunes (an rtl_tcp
-// server the test plays), a terminal listens on 146.52 MHz, and the GMRS automation the assistant
-// makes waits, says who has the radio, and leaves their channel where it was.
+// Somebody listening inside the watched range shares the radio: on a radio that tunes (an rtl_tcp
+// server the test plays), a terminal listens on 146.52 MHz at the capture's centre, and the
+// automation the assistant makes on 146.4 to 146.6 MHz, which a watch cannot see across the
+// centre, moves the radio's centre to 146.72 MHz under the terminal's channel, which stays on
+// 146.52 MHz, and says so.
+func TestACarrierAutomationSharesAListenersRadio(t *testing.T) {
+	server := startRTLTCP(t)
+	r := newAskRig(t, true, "--no-audio")
+	r.mustLey("", "ai", "use", "assistant", "anthropic", "claude-sonnet-5-5")
+	r.mustLey("", "devices", "attach", "rtltcp", server.endpoint())
+	r.mustLey("", "tune", "146.52", "--no-audio", "--persistent")
+	r.setScript(
+		`{"tool":"create_automation","args":{"name":"e2e share","when":{"carrier":{"range":"146.4M..146.6M"}},"then":[{"action":"note","name":"e2e-share.md"}]}}`,
+		`{"text":"Watching."}`,
+	)
+	out, errOut, code := r.ask("watch 146.4 to 146.6 MHz while I listen")
+	if code != 0 {
+		t.Fatalf("ley ask exited %d:\n%s\n%s", code, out, errOut)
+	}
+	made := r.newest().GetTurns()[1].GetTools()[0]
+	text := made.GetResultText()
+	for _, want := range []string{"watching 146.400 MHz to 146.600 MHz on ", " now, sharing the radio with ", "channel on 146.520 MHz; moved the radio's centre to 146.720 MHz to fit both."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("create_automation's result lacks %q:\n%s", want, text)
+		}
+	}
+	st := r.state()
+	caps := list(st, "captures")
+	if len(caps) != 1 || caps[0].(map[string]any)["centerHz"] != "146720000" {
+		t.Errorf("the capture did not move to 146.72 MHz: %v", caps)
+	}
+	chans := list(st, "channels")
+	if len(chans) != 1 || chans[0].(map[string]any)["offsetHz"] != "-200000" {
+		t.Errorf("the terminal's channel is not still on 146.52 MHz: %v", chans)
+	}
+}
+
+// Somebody listening too far away on the only radio keeps it: a terminal listens on 146.52 MHz,
+// and the GMRS automation the assistant makes, 316 MHz away, waits, says who has the radio and
+// why the two cannot share it, and leaves their channel where it was.
 func TestACarrierAutomationWaitsForAListener(t *testing.T) {
 	server := startRTLTCP(t)
 	r := newAskRig(t, true, "--no-audio")
@@ -176,7 +213,7 @@ func TestACarrierAutomationWaitsForAListener(t *testing.T) {
 	}
 	made := r.newest().GetTurns()[1].GetTools()[0]
 	text := made.GetResultText()
-	for _, want := range []string{"waiting for the radio: ", "is listening on 146.520 MHz", "starts watching on its own when the radio is free", "nothing of yours was paused"} {
+	for _, want := range []string{"waiting for the radio: ", "is listening on 146.520 MHz", "do not fit in one capture of ", "starts watching on its own when the radio is free", "nothing of yours was paused"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("create_automation's result lacks %q:\n%s", want, text)
 		}
