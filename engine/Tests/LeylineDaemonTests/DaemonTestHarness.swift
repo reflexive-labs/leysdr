@@ -37,6 +37,7 @@ struct DaemonClients {
     let credentials: Leyline_V1_Credentials.Client<HTTP2ClientTransport.Posix>
     let usage: Leyline_V1_Usage.Client<HTTP2ClientTransport.Posix>
     let assistant: Leyline_V1_Assistant.Client<HTTP2ClientTransport.Posix>
+    let notes: Leyline_V1_Notes.Client<HTTP2ClientTransport.Posix>
     let daemon: Daemon
     /// The daemon's data directory: `ai.json`, and `secrets/credentials.json` for the test's file store.
     let dataPath: String
@@ -112,7 +113,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
                 control: .init(wrapping: client), decoders: .init(wrapping: client), telemetry: .init(wrapping: client),
                 bulk: .init(wrapping: client), jobs: .init(wrapping: client), resources: .init(wrapping: client),
                 credentials: .init(wrapping: client), usage: .init(wrapping: client),
-                assistant: .init(wrapping: client), daemon: daemon, dataPath: dir + "/data", socketPath: socket
+                assistant: .init(wrapping: client), notes: .init(wrapping: client), daemon: daemon, dataPath: dir + "/data", socketPath: socket
             )
             do { try await body(clients) } catch { bodyError = error }
         }

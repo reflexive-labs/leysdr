@@ -1590,6 +1590,14 @@ AVFoundation returns `PLATFORM_UNSUPPORTED` exactly as `AttachSink(system_audio)
 (`ley://recordings/<id>`) or one part's samples file (`ley://recordings/<id>/<part>`). Nothing is
 streamed: a client on this machine opens the file (invariant 3).
 
+`NOTE` comes from `Notes/NoteStore.swift`: the files of `<data>/notes`, each a `ley://notes/<name>`
+that `ResolveLocalPath` turns into the file and `DeleteResource` removes. The `Notes` service only
+appends (`AppendNote` opens the file `O_APPEND`, creating it 0600 in a 0700 folder) and reads one
+back whole (`ReadNote`); nothing in the contract truncates a note. The folder is the store, as the
+recordings directory is: a note deleted in Finder is gone, and a file whose name breaks the rules
+(lower-case letters, digits and `-`, then `.md`, `.txt` or `.csv`) is not listed. A note stops at
+1 MiB and the folder at 64 notes, `FAILED_PRECONDITION` with a message that says which.
+
 ### Detections on the telemetry plane
 
 A scan's carrier detections (`SpectrumDetect.detect` in `DSP/EnergyDetector.swift`, driven off the

@@ -175,6 +175,7 @@ package final class Daemon: Sendable {
         jobs = JobStore(store: store, allocator: allocator, decoders: decoders, records: recordStore,
                         recordings: recordings, usage: usage, credentials: credentials,
                         fileScanDwellMs: config.fileScanDwellMs, decodeStallAfter: config.decodeStallAfter)
+        let notes = NoteStore(directory: NoteStore.directory(inData: config.dataPath))
         let worker = WorkerProcess(leyPath: config.leyPath, locator: config.programLocator, socketPath: config.socketPath)
         let session = store
         conversations = ConversationStore(credentials: credentials, spawner: worker,
@@ -198,7 +199,8 @@ package final class Daemon: Sendable {
                 BulkService(store: store, registry: streams),
                 JobsService(jobs: jobs, store: store),
                 DecodersService(jobs: jobs, store: store, listsTestOnly: config.listsTestOnly),
-                ResourcesService(jobs: jobs, store: store),
+                ResourcesService(jobs: jobs, notes: notes, store: store),
+                NotesService(notes: notes, store: store),
                 CredentialsService(credentials: credentials, worker: worker, store: store, jobs: jobs),
                 UsageService(recorder: usage, store: store),
                 AssistantService(conversations: conversations, store: store),
