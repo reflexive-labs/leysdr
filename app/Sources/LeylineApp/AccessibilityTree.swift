@@ -72,6 +72,23 @@ extension View {
         }
     }
 
+    /// What `pick` found for an identifier.
+    enum PickTarget {
+        /// Chosen, through the AppKit control's own action.
+        case picked
+        /// Not chosen, and why.
+        case refused(String)
+        /// A pop-up SwiftUI draws itself, with no AppKit control under it: its frame in screen
+        /// points from the bottom of the main display, in `window`, where a click opens its menu.
+        case drawn(CGRect, NSWindow)
+
+        /// No element in the window has the identifier, so the next window is looked in.
+        var isMissing: Bool {
+            if case .refused(let why) = self { return why.hasPrefix("no element has") }
+            return false
+        }
+    }
+
     /// One element as `elements(withPrefix:in:)` reports it.
     struct AXElementInfo {
         let identifier: String
@@ -138,13 +155,13 @@ extension View {
         /// Chooses `item` by its title in the pop-up or segmented control with that identifier, as
         /// a person's choice from its menu would, without opening the menu (whose tracking loop
         /// would hold the command file until it closed). Answers why not.
-        static func pick(_ identifier: String, item: String, in window: NSWindow) -> String? {
+        static func pick(_ identifier: String, item: String, in window: NSWindow) -> PickTarget {
             // The sheet over the window first, whose controls a walk of the window may not reach.
             if let sheet = window.attachedSheet {
-                let why = AXWalk.pick(identifier, item: item, ObjectNode(object: sheet))
-                if why?.hasPrefix("no element has") != true { return why }
+                let found = AXWalk.pick(identifier, item: item, in: sheet)
+                if !found.isMissing { return found }
             }
-            return AXWalk.pick(identifier, item: item, ObjectNode(object: window))
+            return AXWalk.pick(identifier, item: item, in: window)
         }
 
         /// The static texts and the buttons' titles of a sheet, in tree order, as its elements
@@ -627,24 +644,38 @@ extension View {
             return found
         }
 
-        /// `pick` on the window's own objects, which are the AppKit controls themselves.
-        static func pick(_ identifier: String, item: String, _ root: ObjectNode) -> String? {
+        /// `pick` on the window's own objects, which are the AppKit controls themselves where
+        /// there are any.
+        static func pick(_ identifier: String, item: String, in window: NSWindow) -> PickTarget {
             var found: ObjectNode?
-            walk(root, depth: 0) { e, _ in
+            walk(ObjectNode(object: window), depth: 0) { e, _ in
                 guard e.string(kAXIdentifierAttribute) == identifier else { return false }
                 found = e
                 return true
             }
-            guard let found else { return "no element has the identifier \(identifier)" }
-            if found.bool(kAXEnabledAttribute) == false { return "\(identifier) is disabled" }
+            guard let found else {
+                return .refused("no element has the identifier \(identifier)")
+            }
+            if found.bool(kAXEnabledAttribute) == false {
+                return .refused("\(identifier) is disabled")
+            }
             guard let control = Self.control(in: found.object) else {
-                return
+                // On macOS 27 SwiftUI draws a pop-up itself: its element holds no AppKit control,
+                // lists no action and ignores a value set on it, so its menu is opened as a click
+                // opens it.
+                if found.string(kAXRoleAttribute) == kAXPopUpButtonRole,
+                    let frame = found.object.accessibilityFrame?(), !frame.isEmpty
+                {
+                    return .drawn(frame, window)
+                }
+                return .refused(
                     "\(identifier) is a \(type(of: found.object)), not a pop-up or segmented control"
+                )
             }
             switch control {
             case let popUp as NSPopUpButton:
                 guard let index = popUp.itemTitles.firstIndex(of: item) else {
-                    return "\(identifier) has no item \(item); it has \(popUp.itemTitles)"
+                    return .refused("\(identifier) has no item \(item); it has \(popUp.itemTitles)")
                 }
                 // SwiftUI's pop-up hears a choice through the item's own action, as a menu sends
                 // it; an AppKit one through the button's.
@@ -659,14 +690,14 @@ extension View {
                     segments.label(forSegment: $0) ?? ""
                 }
                 guard let index = labels.firstIndex(of: item) else {
-                    return "\(identifier) has no segment \(item); it has \(labels)"
+                    return .refused("\(identifier) has no segment \(item); it has \(labels)")
                 }
                 segments.selectedSegment = index
                 segments.sendAction(segments.action, to: segments.target)
             default:
-                return "\(identifier) is not a pop-up or segmented control"
+                return .refused("\(identifier) is not a pop-up or segmented control")
             }
-            return nil
+            return .picked
         }
 
         /// The pop-up or segmented control an element is, or holds.

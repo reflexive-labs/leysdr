@@ -257,10 +257,17 @@ import LeylineClient
                     return ControlAnswer(id: c.id, ok: why == nil, error: why?.description ?? "")
                 case .pick(let identifier, let item):
                     guard let window = staging.window else { return noWindow }
-                    var why: String?
+                    var found = PickTarget.refused("")
                     for w in [window, Staging.settingsWindow].compactMap({ $0 }) {
-                        why = AccessibilityTree.pick(identifier, item: item, in: w)
-                        if why?.hasPrefix("no element has") != true { break }
+                        found = AccessibilityTree.pick(identifier, item: item, in: w)
+                        if !found.isMissing { break }
+                    }
+                    var why: String?
+                    switch found {
+                    case .picked: why = nil
+                    case .refused(let reason): why = reason
+                    case .drawn(let frame, let w):
+                        why = await pickFromMenu(item, of: identifier, at: frame, in: w)
                     }
                     try? await Task.sleep(for: .milliseconds(Self.keySettleMilliseconds))
                     return ControlAnswer(id: c.id, ok: why == nil, error: why ?? "")
@@ -416,6 +423,84 @@ import LeylineClient
                 NSApp.postEvent(event, atStart: false)
             }
         }
+
+        /// Chooses `item` in the menu of a pop-up SwiftUI draws itself (`PickTarget.drawn`): a
+        /// click at the pop-up's centre opens its menu, as a person's does; once the menu tracks it
+        /// is closed again without its animation (closed in the notice that it began, it stayed
+        /// open), and the item's own action runs, as a choice from the menu sends it. The menu
+        /// may show for a frame or two. Answers why not.
+        private func pickFromMenu(
+            _ item: String, of identifier: String, at frame: CGRect, in window: NSWindow
+        ) async -> String? {
+            let opened = OpenedMenu()
+            let center = NotificationCenter.default
+            let began = center.addObserver(
+                forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
+            ) { note in
+                // Posted on the main thread, as the menu's tracking begins.
+                nonisolated(unsafe) let object = note.object
+                MainActor.assumeIsolated {
+                    guard opened.menu == nil, let menu = object as? NSMenu else { return }
+                    opened.menu = menu
+                }
+            }
+            let ended = center.addObserver(
+                forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil
+            ) { note in
+                nonisolated(unsafe) let object = note.object
+                MainActor.assumeIsolated {
+                    if let menu = opened.menu, (object as AnyObject?) === menu {
+                        opened.closed = true
+                    }
+                }
+            }
+            defer {
+                center.removeObserver(began)
+                center.removeObserver(ended)
+            }
+            let centre = CGPoint(x: frame.midX, y: frame.midY)
+            if NSApp.keyWindow !== window { window.makeKey() }
+            let location = window.convertPoint(fromScreen: centre)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: location, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                        clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                else { continue }
+                NSApp.postEvent(event, atStart: false)
+            }
+            let deadline = Date().addingTimeInterval(Self.menuOpenSeconds)
+            while opened.menu == nil, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            guard let menu = opened.menu else {
+                return "\(identifier) opened no menu within \(Self.menuOpenSeconds) s of a click"
+            }
+            // The main actor runs while the menu tracks, so this is reached with it open.
+            menu.cancelTrackingWithoutAnimation()
+            while !opened.closed, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            guard opened.closed else {
+                return "\(identifier)'s menu did not close within \(Self.menuOpenSeconds) s"
+            }
+            let titles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+            guard
+                let index = menu.items.firstIndex(where: { !$0.isSeparatorItem && $0.title == item }
+                )
+            else {
+                return "\(identifier) has no item \(item); it has \(titles)"
+            }
+            guard menu.items[index].isEnabled else { return "\(identifier)'s \(item) is disabled" }
+            log("control", "pick \(identifier): \(item)")
+            menu.performActionForItem(at: index)
+            return nil
+        }
+
+        /// How long `pickFromMenu` waits for the menu a click opens.
+        static let menuOpenSeconds: Double = 2
 
         /// A trackpad's scroll of `dy` points toward the content's bottom, handed to the scroll view
         /// under `p` (from the window's top-left corner) as its own wheel events: began, the
@@ -833,5 +918,12 @@ import LeylineClient
                 ?? view.accessibilityTitle() ?? ""
             return label.isEmpty ? role : "\(role) \"\(label)\""
         }
+    }
+
+    /// The menu a click opened, as `pickFromMenu`'s observer saw it.
+    @MainActor
+    private final class OpenedMenu {
+        var menu: NSMenu?
+        var closed = false
     }
 #endif
