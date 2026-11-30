@@ -527,7 +527,9 @@ daemon does them), `STATE` (`active`, `wake waiting` while a wake waits for its 
 idle, `waiting for radio` while a carrier automation cannot hold its range because somebody tuned
 the radio elsewhere or no radio is free, `completed (expired)`, `completed (max firings)`,
 `completed (once)`, `cancelled`, `cancelled (conversation gone)`), `FIRED` (`3 of
-100`), `LAST` and `NEXT` (the clock today, the date otherwise); `--wide` adds `ID`. An automation
+100`), `LAST` and `NEXT` (the clock today, the date otherwise), and `RECORDINGS`, how many
+recordings its record action kept (`Automation.recording_ids`), left out when none has any;
+`--wide` adds `ID`. An automation
 is the daemon's and outlives its creator and a restart; ended ones are listed for 7 days. `ley
 automations cancel <automation>` takes an id, an id prefix or a row number, as `jobs cancel` does,
 and prints `auto_… cancelled`; one already ended is left as it is. `--json`: `ley automations`

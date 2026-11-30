@@ -318,23 +318,43 @@ a note line, the list in words), a radio wake taints the conversation (a removal
 and an automation waits on an rtl_tcp radio a terminal listens elsewhere on.
 
 Left after this:
-- **A person listening inside the range waits the automation.** The held monitor shares a capture
-  only when the range lies on one side of its centre, off the DC hole; the app centres the
-  capture on the channel it tunes, so listening on GMRS ch18 makes a `gmrs-462` automation wait
-  rather than share (reproduced in the e2e with the rtl_tcp radio: a terminal on 146.52 MHz and a
-  range of 146.4 to 146.6 MHz waits with "a terminal is listening on 146.520 MHz"). The planner
-  could retune the capture so both the person's channel and the range fit, as a job may when it
-  displaces nobody; that is the daemon's (`allocateWatch`).
-- **A file radio with no capture waits for ever.** A placed watch tunes to 10% of the rate below
-  the range, which a file radio cannot, even when the file's own centre already makes the range
-  watchable; the placed path could keep the radio's centre when it is watchable.
-- **The automation keeps no list of its recordings.** The list finds them among the jobs the
-  daemon still lists as the automation's, so after a restart or once the finished jobs are
-  trimmed they are no longer named; a `recording_ids` on `Automation` would keep them.
+- `[x]` **A person listening inside the range waits the automation.** The held monitor shared a
+  capture only when the range lay on one side of its centre, off the DC hole, and the app centres
+  the capture on the channel it tunes, so listening on GMRS ch18 made a `gmrs-462` automation wait.
+  Done 2026-11-29 in the daemon: when the channels on the capture and the range fit one capture,
+  the allocator moves the capture under them (`CapturePlanner.shareWatch`,
+  `SessionCaptureAllocator.moveToShare`; engine-internals.md, "The radio side", "Sharing by
+  moving"), the rate raised only when the capture's own rate cannot fit both, and `radio.detail`
+  says "sharing the radio with the app's channel on 462.625 MHz; moved the radio's centre to
+  462.417 MHz to fit both". Decided here: the move is made at the watch's first placement at once
+  (making the automation is the person's ask, so their write a moment before does not stop it),
+  and later, when they tuned somewhere both still fit, once nobody has tuned the radio for a
+  minute; a live audio sink does not stop it, since the person's channel stays in the capture; a
+  recording on the capture, another IQ reader, a sweep and a file radio do, with a reason each, and
+  the capture goes back where it was when the automation ends. Measured on the test radio
+  (`AutomationShareTests`): the longest gap in the person's audio stream across the move is the
+  same as across their own in-capture retune, one frame (about 5 ms there); on real hardware it is
+  the tuner's settling, which an ordinary retune has too. The fake daemon mirrors it at the
+  capture's own rate. `create_automation`'s sentence about a listener at the centre is gone: the
+  daemon's reason says why it waits.
+- `[x]` **A file radio with no capture waits for ever.** Done 2026-11-29: a placed watch keeps the
+  radio's centre when the range is already watchable there, so a file radio is watched where it
+  plays; `repeater-ch18` places its fixture with ch18 225 kHz above the centre rather than where a
+  watch would tune.
+- `[x]` **The automation keeps no list of its recordings.** Done 2026-11-29: `Automation.recording_ids`
+  (18), `ley://recordings/<job_id>` newest last, the newest 200, filled when a record job's
+  recording is kept and kept across a restart (the recordings a daemon was making when it went are
+  listed at the next start if the repair kept them). `list_automations` and `cancel_automation`
+  read it, and fall back to the jobs for an automation kept before the field; `ley automations`
+  has a RECORDINGS count. The app's row still counts the record jobs; it is the app's to read the
+  field.
 - **The radio wake's block is quoted whole**, so the assistant's own note in it reads as received
   text; it could be sent apart from the events.
 - The live scenario for AI-12, and the automation tools on `ley mcp` for actions that need no
   conversation.
+- Not covered by a test: a share that raises the rate on a real radio (a HackRF from 2.4 to 16 MSPS
+  for the whole of GMRS), whose audio gap is the rate change's, longer than a retune's; the planner
+  tests hold the geometry, and no test radio here lists such rates.
 
 ## Lanes
 

@@ -368,16 +368,21 @@ Notes a table cell cannot hold:
   so `listen` moves the channel of whoever started the conversation, and the automation ends with
   it. A carrier automation's result waits up to 3 s for the daemon to place its watch and says
   which happened: "watching 462.538 MHz to 462.738 MHz on HackRF One now, sharing the radio with
-  your channel on 462.500 MHz; nothing was moved for it", or "waiting for the radio: you are
-  listening in the app on 146.520 MHz; it starts watching on its own when the radio is free, and
-  nothing of yours was paused for it", with a sentence when the listener sits inside the range at
-  the radio's centre, which a watch cannot look across. What the daemon would refuse and the tool
+  your channel on 462.500 MHz; nothing was moved for it"; with the user's channel inside the
+  range, at the radio's centre, which a watch cannot look across, the daemon moves the centre under
+  it and the result says so: "…, sharing the radio with your channel on 462.625 MHz; moved the
+  radio's centre to 462.417 MHz to fit both"; or "waiting for the radio: you are listening in the
+  app on 146.520 MHz, and 462.538 MHz to 462.738 MHz and 146.520 MHz do not fit in one capture of
+  NESDR SMArt v5 at up to 2.4 MSPS; it starts watching on its own when the radio is free, and
+  nothing of yours was paused for it", the reason being the daemon's (a recording it would glitch,
+  a file radio that cannot move). What the daemon would refuse and the tool
   can tell (a once time after the expiry, an interval as long as the automation lasts, more than
   168 hours) is refused first in plain words; the daemon's own limits (8 active automations a
   conversation) come back as its error. `list_automations` and `cancel_automation` give each
   automation in words: what it waits for and does, the radio (watching or waiting, and why), the
   carriers up, how often it fired and the last firing's summary, the recordings its record jobs
-  left (`ley://recordings/<job_id>`, found among the jobs the daemon still lists as the
+  kept (`ley://recordings/<job_id>`, from the automation's `recording_ids` while still on disk,
+  and for an automation kept before that field from the jobs the daemon still lists as the
   automation's) and those running, and its note. `cancel_automation` takes an id or an id prefix
   and refuses a row number, which would name a different automation in each list.
 - **`list_bands`, `list_presets` and `list_bookmarks`** run their verb twice, as a person sees it

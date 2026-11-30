@@ -27,6 +27,17 @@ What changed for someone using Leyline, newest first. Each released version has 
   because you are listening somewhere else, and that nothing of yours was moved; asked later, it
   says how often the automation fired, which recordings it made and where its note is. It asks
   first only before an automation that sends to a webhook or runs longer than a day.
+- **An automation watches a band while you listen inside it.** Listening on GMRS channel 18 no
+  longer makes an automation on the 462 MHz channels wait: when your channel and the band fit
+  in one capture, the daemon moves the radio's centre under your channel, which stays where it
+  is with no more of a gap in its audio than any retune, and both carry on; the automation says
+  "sharing the radio with the app's channel on 462.625 MHz; moved the radio's centre to 462.417
+  MHz to fit both", and the radio goes back when it ends. It still waits, and says why, when the
+  two do not fit, when a recording on that radio would be glitched, or on a radio playing a
+  file. A file radio is now watched where it plays rather than waiting for ever.
+- **An automation remembers its recordings.** The recordings an automation's record action kept
+  are listed on it, across a restart and after it ends; `ley automations` counts them and the
+  assistant names them.
 - **The app's Automations list shows what the radio is doing for each one.** A row says what it
   waits for and does in words ("A carrier in GMRS 462 MHz · listens and records", "An APRS
   record that matches · adds to gmrs-log.md"), then whether it is watching, on a carrier

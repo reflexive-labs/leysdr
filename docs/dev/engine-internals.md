@@ -1181,9 +1181,47 @@ is the one that fired, with ON AIR as `on_air` and the plan channel the trigger 
 A held monitor yields the radio. A `ley monitor` is exclusive for the seconds it runs, as a sweep
 is; an automation lasts hours, so `SessionCaptureAllocator.allocateWatch` holds the range by an
 `IQ` claim of `JOB` priority that covers it. It shares a capture whose analysable window already
-holds the range, either side of the DC hole, as it is; otherwise it takes the sweep's walk (an
-idle radio, opened at its fastest rate with the gain pinned, or a capture nobody is using, with a
-return point) and tunes it 10% of the span below the range, as `ley monitor` does. Other jobs
+holds the range, either side of the DC hole, as it is. Next it shares one with somebody's channel
+on it by moving it (below); otherwise it takes the sweep's walk (an idle radio, opened at its
+fastest rate with the gain pinned, or a capture nobody is using, with a return point) and tunes it
+10% of the span below the range, as `ley monitor` does, unless the radio's centre already makes
+the range watchable, where it stays (a file radio, which cannot move, is watched where it plays).
+A decline gives the move's reason when one was weighed, since it says why the person's capture
+would not do.
+
+Sharing by moving (`CapturePlanner.shareWatch`, `CapturePlanner+Watch.swift`;
+`SessionCaptureAllocator.moveToShare`). A person's tune centres the capture on their channel, so
+a range around that channel, GMRS channel 18 inside `gmrs-462`, is never watchable as the capture
+is. When the channels on the capture and the range fit one capture, the allocator moves it: the
+centre nearest where it is that puts the range on one side of it, off the DC hole
+(`SweepPlan.guardFraction`) and inside the analysed edge, and keeps every channel within
+`SweepPlan.edgeFraction` of the rate of it, on a 1 kHz grid inside the radio's tuning range; at the
+capture's own rate first, then each faster rate the radio lists (never above 2.4 MSPS on an RTL-SDR
+or an rtl_tcp radio, which drop samples there). The move is the job's writes (`applyWrite`, rate
+first), so it is an ordinary in-capture retune: the channels keep their absolute frequencies as
+offset channels, their audio streams go on (a rate change re-plans them and ends their bulk audio
+streams, as any rate write does), the capture's tuning generation moves, and a return point notes
+where it was, so it goes back when the automation lets go (CL-4). `radio.detail` says it:
+"watching 462.538 MHz to 462.738 MHz on HackRF One, sharing the radio with the app's channel on
+462.625 MHz; moved the radio's centre to 462.417 MHz to fit both" ("and its rate to 16.0 MSPS" when
+it moved). It does not move, and the automation waits with the reason, for a sweep ("a scan is
+sweeping …"), a file radio ("<model> plays a recording made at <f> and cannot move, and a watch
+there cannot see <range>"), a recording on the capture, audio or IQ, which a move would glitch ("a
+recording is running on this radio (job_…), and moving the radio's centre to fit <range> beside it
+would glitch it"), another IQ reader ("another job is reading this radio (decode ism), and moving
+the radio's centre would move the band it reads"), and channels too far from the range ("a
+terminal is listening on 146.520 MHz, and 462.550 MHz to 462.725 MHz and 146.520 MHz do not fit
+in one capture of NESDR SMArt v5 at up to 2.4 MSPS"). A decoder on a channel of its own moves
+with the capture, as a person's channel does. When: at the watch's first placement, at create or
+when the daemon arms it again at start, at once, since making the automation is the person's own
+ask, so a write of theirs in the last minute does not hold it back; and later whenever the watch
+waits or has been displaced, every 5 s, once nobody has tuned the radio for a minute ("both fit
+once the radio's centre moves to …, which it does once nobody has tuned the radio for a minute"),
+so a person who tunes somewhere both still fit shares again after the minute. A live audio sink
+does not stop a move, as it stops a job's retune: the move keeps the person's channel in the
+capture, which is what they asked to share. A person who tunes within the capture's span moves no
+capture and nothing happens; one who tunes away moves it, and the watch follows if the range is
+still watchable, else pauses as below. Other jobs
 cannot move it without `take_over`, a decoder or recording in span shares it, and a person's
 tune, which only a sweep refuses, displaces it. The monitor polls its capture twice a second;
 when it has moved, the job goes `DEGRADED`, "paused: a terminal tuned NESDR SMArt v5 to 150.000
@@ -1213,7 +1251,14 @@ The actions:
   and device) on the carrier's frequency, which shares the monitor's capture, and cancels it
   `hang_ms` (500 ms) after the carrier's down edge; one that heard nothing is discarded as any
   is. An automation runs at most 3 recordings at once (`maxRecordings`): a carrier beyond that is
-  not recorded and the firing says so.
+  not recorded and the firing says so. When a recording's job ends (looked for every 250 ms, on a
+  task of its own so a cancel of the automation does not stop it) and its recording is on disk, it
+  goes on the automation's `recording_ids` as `ley://recordings/<job_id>`, newest last, the newest
+  200 kept (`AutomationStore.maxRecordingIDs`), and stays there after the job is trimmed, a restart
+  and the automation's end; one that heard nothing is gone before its job ends and is never listed.
+  The recordings a daemon was making when it went (`radio.record_job_ids` in the file) are listed
+  at the next start when the restart repair kept them. A recording deleted since stays listed;
+  clients check it is there.
 - **note** appends one line to the note (`NoteStore.append`) from its template (`{time} {event}`
   when empty), each `{field}` filled from the event and anything else left as written: `time`
   (local, HH:mm:ss), `date`, `automation` (the name), `event` (the event's words), and for a
