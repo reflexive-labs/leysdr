@@ -408,7 +408,7 @@ enum CapturePlanner {
 
     /// A radio a sweep holds: nothing else is placed on it while the sweep runs, `take_over` or not.
     /// `DEVICE_BUSY`, naming the sweep.
-    private static func sweeping(_ cap: Leyline_V1_Capture, device: Leyline_V1_DeviceDescriptor,
+    static func sweeping(_ cap: Leyline_V1_Capture, device: Leyline_V1_DeviceDescriptor,
                                  state: Leyline_V1_GetStateResponse) -> PlanWalk.Step
     {
         let sweeps = cap.claims.filter { $0.kind == .claimSweep }
@@ -432,7 +432,7 @@ enum CapturePlanner {
     }
 
     /// Whether a claim asks anything of the tuning: a presence and a view take the capture as it is.
-    private static func needsTuning(_ c: Leyline_V1_Claim) -> Bool { c.need != nil || c.sampleRateHz != 0 }
+    static func needsTuning(_ c: Leyline_V1_Claim) -> Bool { c.need != nil || c.sampleRateHz != 0 }
 
     /// The claims on `cap` a capture at `centerHz` and `sampleRate` would not satisfy.
     static func displaced(_ cap: Leyline_V1_Capture, centerHz: UInt64, sampleRate: UInt64) -> [Leyline_V1_Claim] {
