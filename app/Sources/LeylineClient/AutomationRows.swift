@@ -169,7 +169,7 @@ public struct AutomationRow: Sendable, Equatable, Identifiable {
         self.fired = fired
         status = Self.status(a, conversation: conversation)
         conversationID = a.conversationID
-        recordings = Self.recordings(of: a.automationID, in: context)
+        recordings = Self.recordings(of: a, in: context)
         detail = Self.detail(a, line: line, now: now, calendar: calendar)
     }
 
@@ -505,21 +505,24 @@ public struct AutomationRow: Sendable, Equatable, Identifiable {
         }
     }
 
-    /// The recordings `automationID` made, newest first: the record jobs it created (the daemon
-    /// starts them as a `job` client under the automation's id) that the Library lists.
-    public static func recordings(of automationID: String, in context: AutomationContext)
+    /// The recordings `a` made that the Library lists, newest first: its `recording_ids`, which
+    /// outlive a restart and the job's trimming, and the record jobs it created (the daemon starts
+    /// them as a `job` client under the automation's id), which also hold one still running and
+    /// every one of an automation kept before the field.
+    public static func recordings(of a: Leyline_V1_Automation, in context: AutomationContext)
         -> [String]
     {
-        guard !automationID.isEmpty else { return [] }
-        return context.jobs
-            .filter { j in
-                guard case .record? = j.config, j.createdBy.clientID == automationID else {
-                    return false
-                }
-                return context.listedRecordings?.contains(j.jobID) ?? true
+        guard !a.automationID.isEmpty else { return [] }
+        let prefix = "ley://recordings/"
+        var ids = Set(
+            a.recordingIds.map { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : $0 })
+        for j in context.jobs {
+            if case .record? = j.config, j.createdBy.clientID == a.automationID {
+                ids.insert(j.jobID)
             }
-            .map(\.jobID)
-            .sorted(by: >)
+        }
+        // Job ids are ULIDs, so their order is the order they were made in.
+        return ids.filter { context.listedRecordings?.contains($0) ?? true }.sorted(by: >)
     }
 
     /// The tooltip: the line, what a carrier must clear, the limits, the radio in the daemon's

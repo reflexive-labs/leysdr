@@ -522,4 +522,24 @@ final class AutomationRowsTests: XCTestCase {
         XCTAssertEqual(r.recordingsWords, "2 recordings")
         XCTAssertNil(row(automation()).recordingsWords)
     }
+
+    func testItsRecordingIDsOutliveItsJobsAndJoinOneStillRunning() {
+        var a = automation()
+        // Newest last, as the daemon keeps them; job_01's job is trimmed, job_03's gone with a
+        // restart, and job_02 was deleted since, so the Library no longer lists it.
+        a.recordingIds = ["ley://recordings/job_01", "ley://recordings/job_02", "job_03"]
+        let running = Leyline_V1_Job.with {
+            $0.jobID = "job_04"
+            $0.createdBy.clientID = "auto_1"
+            $0.record = .init()
+        }
+        let context = AutomationContext(
+            jobs: [running], listedRecordings: ["job_01", "job_03", "job_04"])
+        let r = AutomationRow(
+            a, conversation: nil, now: Self.now, calendar: Self.calendar, context: context)
+        XCTAssertEqual(
+            r.recordings, ["job_04", "job_03", "job_01"],
+            "its ids with no job behind them, the one still running, newest first, the deleted not")
+        XCTAssertEqual(r.recordingsWords, "3 recordings")
+    }
 }
