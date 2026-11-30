@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package fakedaemon
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
+	"github.com/reflexive-labs/leysdr/go/pkg/leyline"
+)
+
+// Automations as the daemon keeps them (automation.proto), without the clock:
+// the fake checks a request, fills in the defaults and cancels, and never fires
+// one. The daemon's own tests cover the schedules and the wake.
+
+const (
+	automationDefaultLastsMs = 24 * 3_600_000
+	automationMaxLastsMs     = 7 * 24 * 3_600_000
+	automationMinEveryMs     = 60_000
+	automationPerConv        = 8
+)
+
+type automationsSvc struct {
+	leylinev1.UnimplementedAutomationsServer
+	d *Daemon
+}
+
+// CreateAutomation implements Automations.
+func (s automationsSvc) CreateAutomation(ctx context.Context, req *leylinev1.CreateAutomationRequest) (*leylinev1.Automation, error) {
+	d := s.d
+	ci := clientFrom(ctx)
+	d.touchUnary(ci)
+	if lerr := checkAutomation(req); lerr != nil {
+		return nil, fail(ctx, lerr)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	conv := d.talk.convs[req.GetConversationId()]
+	if conv == nil {
+		return nil, fail(ctx, errorf(leyline.CodeInvalidArgument, req.GetConversationId(),
+			"there is no conversation called "+req.GetConversationId()))
+	}
+	if st := conv.conv.GetState(); st == leylinev1.ConversationState_CONVERSATION_ENDED || st == leylinev1.ConversationState_CONVERSATION_FAILED {
+		return nil, fail(ctx, errorf(leyline.CodeFailedPrecondition, req.GetConversationId(),
+			req.GetConversationId()+" has ended; a wake needs a conversation that is going on"))
+	}
+	held := 0
+	for _, a := range d.automations {
+		if a.GetConversationId() == req.GetConversationId() && a.GetState() == leylinev1.AutomationState_AUTOMATION_ACTIVE {
+			held++
+		}
+	}
+	if held >= automationPerConv {
+		return nil, fail(ctx, errorf(leyline.CodeFailedPrecondition, req.GetConversationId(),
+			req.GetConversationId()+" already has 8 active automations, the most a conversation holds; cancel one first"))
+	}
+	now := time.Now().UnixNano()
+	lasts := req.GetLastsMs()
+	if lasts == 0 {
+		lasts = automationDefaultLastsMs
+	}
+	maxFirings := req.GetMaxFirings()
+	if maxFirings == 0 {
+		maxFirings = 100
+	}
+	a := &leylinev1.Automation{
+		AutomationId: newID("auto_"), Name: req.GetName(), CreatedBy: ci, CreatedAtNs: now,
+		ConversationId: req.GetConversationId(), When: req.GetWhen(), Then: req.GetThen(),
+		ExpiresAtNs: now + lasts*1_000_000, MaxFirings: maxFirings,
+		State: leylinev1.AutomationState_AUTOMATION_ACTIVE,
+	}
+	switch k := req.GetWhen().GetSchedule().GetKind().(type) {
+	case *leylinev1.Schedule_OnceAtNs:
+		a.NextFireAtNs = k.OnceAtNs
+	case *leylinev1.Schedule_EveryMs:
+		a.NextFireAtNs = now + k.EveryMs*1_000_000
+	}
+	d.automations[a.GetAutomationId()] = a
+	return proto.Clone(a).(*leylinev1.Automation), nil
+}
+
+// checkAutomation is the daemon's refusals that need no state.
+func checkAutomation(req *leylinev1.CreateAutomationRequest) *leyline.Error {
+	invalid := func(target, msg string) *leyline.Error { return errorf(leyline.CodeInvalidArgument, target, msg) }
+	if req.GetName() == "" {
+		return invalid("name", "an automation needs a name")
+	}
+	if req.GetLastsMs() < 0 || req.GetLastsMs() > automationMaxLastsMs {
+		return invalid("lasts_ms", "an automation lasts at most 7 days")
+	}
+	sched := req.GetWhen().GetSchedule()
+	if sched == nil || sched.GetKind() == nil {
+		return invalid("when", "the daemon cannot carry out this when; it knows schedules")
+	}
+	switch k := sched.GetKind().(type) {
+	case *leylinev1.Schedule_OnceAtNs:
+		if k.OnceAtNs <= time.Now().UnixNano() {
+			return invalid("when", "once_at_ns is in the past")
+		}
+	case *leylinev1.Schedule_EveryMs:
+		if k.EveryMs < automationMinEveryMs {
+			return invalid("when", "every_ms is at least 60000 (a minute)")
+		}
+	case *leylinev1.Schedule_DailyAtMinute:
+		if k.DailyAtMinute >= 1440 {
+			return invalid("when", "daily_at_minute is minutes after midnight, 0 to 1439")
+		}
+	}
+	if len(req.GetThen()) == 0 {
+		return invalid("then", "an automation needs something to do (then)")
+	}
+	for _, act := range req.GetThen() {
+		if act.GetWake() == nil {
+			return invalid("then", "the daemon cannot carry out this action; it knows wake")
+		}
+	}
+	if req.GetConversationId() == "" {
+		return invalid("conversation_id", "a wake needs the conversation it starts a turn in (conversation_id)")
+	}
+	return nil
+}
+
+// ListAutomations implements Automations.
+func (s automationsSvc) ListAutomations(ctx context.Context, _ *leylinev1.ListAutomationsRequest) (*leylinev1.ListAutomationsResponse, error) {
+	d := s.d
+	d.touchUnary(clientFrom(ctx))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]*leylinev1.Automation, 0, len(d.automations))
+	for _, a := range d.automations {
+		out = append(out, proto.Clone(a).(*leylinev1.Automation))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GetCreatedAtNs() != out[j].GetCreatedAtNs() {
+			return out[i].GetCreatedAtNs() > out[j].GetCreatedAtNs()
+		}
+		return out[i].GetAutomationId() > out[j].GetAutomationId()
+	})
+	return &leylinev1.ListAutomationsResponse{Automations: out}, nil
+}
+
+// GetAutomation implements Automations.
+func (s automationsSvc) GetAutomation(ctx context.Context, req *leylinev1.AutomationRef) (*leylinev1.Automation, error) {
+	d := s.d
+	d.touchUnary(clientFrom(ctx))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.automations[req.GetAutomationId()]
+	if a == nil {
+		return nil, fail(ctx, automationMissing(req.GetAutomationId()))
+	}
+	return proto.Clone(a).(*leylinev1.Automation), nil
+}
+
+// CancelAutomation implements Automations.
+func (s automationsSvc) CancelAutomation(ctx context.Context, req *leylinev1.AutomationRef) (*leylinev1.Automation, error) {
+	d := s.d
+	ci := clientFrom(ctx)
+	d.touchUnary(ci)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.automations[req.GetAutomationId()]
+	if a == nil {
+		return nil, fail(ctx, automationMissing(req.GetAutomationId()))
+	}
+	if a.GetState() == leylinev1.AutomationState_AUTOMATION_ACTIVE {
+		a.State = leylinev1.AutomationState_AUTOMATION_CANCELLED
+		a.NextFireAtNs = 0
+		a.PendingWake = nil
+		a.Ended = &leylinev1.AutomationEnd{
+			Reason: leylinev1.AutomationEnd_CANCELLED, Message: "cancelled by " + ci.GetKind() + " " + ci.GetLabel(),
+			AtNs: time.Now().UnixNano(), By: ci,
+		}
+	}
+	return proto.Clone(a).(*leylinev1.Automation), nil
+}
+
+func automationMissing(id string) *leyline.Error {
+	return errorf(leyline.CodeInvalidArgument, id, "there is no automation called "+id+"; ListAutomations lists them")
+}

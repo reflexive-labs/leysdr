@@ -179,6 +179,8 @@ type Daemon struct {
 	talk assistantState
 	// notes are the notes by name (notes.go).
 	notes map[string]*fakeNote
+	// automations are the automations by id (automations.go); the fake never fires one.
+	automations map[string]*leylinev1.Automation
 	// history holds the last eventHistoryLimit events, oldest first, for
 	// WatchEvents(since_seq) replay (the Swift daemon keeps the same window).
 	history []retainedEvent
@@ -272,6 +274,7 @@ func New(opts Options) *Daemon {
 		closing:      make(chan struct{}),
 		ai:           newAIState(),
 		notes:        map[string]*fakeNote{},
+		automations:  map[string]*leylinev1.Automation{},
 	}
 	for _, r := range opts.Usage {
 		d.foldUsage(r)
@@ -304,6 +307,7 @@ func (d *Daemon) Register(s grpc.ServiceRegistrar) {
 	leylinev1.RegisterUsageServer(s, usageSvc{d: d})
 	leylinev1.RegisterAssistantServer(s, assistantSvc{d: d})
 	leylinev1.RegisterNotesServer(s, notesSvc{d: d})
+	leylinev1.RegisterAutomationsServer(s, automationsSvc{d: d})
 }
 
 // refuseWhileClosing answers every unary call made after shutdown began with UNAVAILABLE. Closing

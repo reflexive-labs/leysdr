@@ -230,6 +230,7 @@ while it plays, 'ley spectrum' to see what is on the air, and 'ley help
 		newRecordCommand(app),
 		newRecordingsCommand(app),
 		newNotesCommand(app),
+		newAutomationsCommand(app),
 		newRecordsCommand(app),
 		newTrackCommand(app),
 		newDevicesSeenCommand(app),

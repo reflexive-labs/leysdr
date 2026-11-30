@@ -108,6 +108,9 @@ var jsonVerbs = []jsonVerbCase{
 	{path: "recordings show", args: []string{"recordings", "show"}, prep: prepRecording},
 	{path: "recordings path", args: []string{"recordings", "path"}, prep: prepRecording},
 	{path: "recordings delete", args: []string{"recordings", "delete", "--yes"}, prep: prepRecording},
+	{path: "automations", args: []string{"automations"}, prep: prepAutomation},
+	{path: "automations cancel", args: []string{"automations", "cancel", "1"}, prep: prepAutomation},
+	{path: "automations create", args: []string{"automations", "create"}, prep: prepAutomationRequest},
 	{path: "notes", args: []string{"notes"}, prep: prepNote},
 	{path: "notes show", args: []string{"notes", "show", "log.md"}, prep: prepNote},
 	{path: "notes path", args: []string{"notes", "path", "log.md"}, prep: prepNote},
@@ -162,6 +165,36 @@ func prepKey(t *testing.T, _ string, c *leyline.Client) []string {
 		t.Fatal(err)
 	}
 	return nil
+}
+
+// prepAutomation makes a conversation and an hourly automation that wakes it.
+func prepAutomation(t *testing.T, sock string, c *leyline.Client) []string {
+	t.Helper()
+	conv := prepConversation(t, sock, c)[0]
+	_, err := c.Automations.CreateAutomation(t.Context(), &leylinev1.CreateAutomationRequest{
+		Name: "hourly", ConversationId: conv,
+		When: &leylinev1.AutomationTrigger{Kind: &leylinev1.AutomationTrigger_Schedule{Schedule: &leylinev1.Schedule{
+			Kind: &leylinev1.Schedule_EveryMs{EveryMs: 3_600_000},
+		}}},
+		Then: []*leylinev1.AutomationAction{{Kind: &leylinev1.AutomationAction_Wake{Wake: &leylinev1.WakeAction{Note: "look"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nil
+}
+
+// prepAutomationRequest makes a conversation and writes a request for an hourly automation that
+// wakes it, and names the file.
+func prepAutomationRequest(t *testing.T, sock string, c *leyline.Client) []string {
+	t.Helper()
+	conv := prepConversation(t, sock, c)[0]
+	path := filepath.Join(t.TempDir(), "request.json")
+	body := `{"name":"hourly","conversationId":"` + conv + `","when":{"schedule":{"everyMs":"3600000"}},"then":[{"wake":{"note":"look"}}]}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return []string{path}
 }
 
 // prepNote starts the note log.md.
