@@ -122,6 +122,13 @@ type App struct {
 	// daemon_logs tool read in place of the default path; tests point it at
 	// a file they wrote.
 	logFile string
+	// yields is set on the assistant's tool calls: which claims a move of the radio pauses
+	// without asking, and whether each is the user's own (mcp_assistant.go). nil, a retune is
+	// refused over anything but the caller's own claims.
+	yields func(st *leylinev1.GetStateResponse, c *leylinev1.Claim) (ok, users bool)
+	// radioMove is the retune one tool call made over claims yields allowed, for the call's note
+	// and its hand-back.
+	radioMove *radioMove
 	// launchctlPrint and launchctlRun, when set, stand in for `launchctl
 	// print` and every other launchctl call, so a test can show the daemon
 	// verbs a job the Leyline app registered.

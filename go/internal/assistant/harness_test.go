@@ -168,8 +168,8 @@ func startWorker(t *testing.T, cfg workerConfig) *worker {
 	go func() {
 		err := assistant.Run(ctx, assistant.Options{
 			Stdin: inR, Stdout: outW, Stderr: w.stderr, LookupEnv: lookup, Conversation: convID, HTTP: cfg.http,
-			NewToolServer: func(ctx context.Context, socket string) (*mcp.Server, func(), error) {
-				return cli.NewAssistantToolServer(ctx, socket, lookup, w.stderr)
+			NewToolServer: func(ctx context.Context, socket string, user func() *leylinev1.ClientInfo) (*mcp.Server, func(), error) {
+				return cli.NewAssistantToolServer(ctx, socket, user, lookup, w.stderr)
 			},
 		})
 		_ = outW.Close()
@@ -344,6 +344,52 @@ func (w *worker) listening() *leylinev1.Channel {
 		w.t.Fatal(err)
 	}
 	return ch
+}
+
+// decoding starts a kept APRS decoder from another client, a job the tools do not pause on
+// their own.
+func (w *worker) decoding() *leylinev1.Job {
+	w.t.Helper()
+	job, err := w.client.Jobs.StartJob(w.t.Context(), &leylinev1.StartJobRequest{Config: &leylinev1.StartJobRequest_Decode{Decode: &leylinev1.DecodeConfig{Decoder: "aprs", Keep: true}}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(w.state().GetCaptures()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return job
+}
+
+// sayFrom starts a user turn sent from client, as the daemon names SendMessage's caller.
+func (w *worker) sayFrom(turnID, text string, from *leylinev1.ClientInfo) {
+	w.t.Helper()
+	w.send(&leylinev1.WorkerEvent{Event: &leylinev1.WorkerEvent_User{User: &leylinev1.UserMessage{TurnId: turnID, Text: text, From: from}}})
+}
+
+// userInfo is the ClientInfo of the harness's own client, "the user's" ley.
+var userInfo = &leylinev1.ClientInfo{ClientId: "cli_user", Kind: "cli", Label: "ley tune"}
+
+// appClient dials the daemon as the Mac app would and puts a channel of its own on the radio at
+// 146.52 MHz, as the window listening does. It returns the app's ClientInfo and its channel.
+func (w *worker) appClient() (*leylinev1.ClientInfo, *leylinev1.Channel) {
+	w.t.Helper()
+	ctx := w.t.Context()
+	app, err := leyline.Dial(ctx, w.sock, leyline.WithKind("app"), leyline.WithLabel("Leyline"), leyline.WithClientID("app_window"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = app.Close() })
+	st := w.state()
+	capture, err := app.Control.CreateCapture(ctx, &leylinev1.CreateCaptureRequest{DeviceId: st.GetDevices()[0].GetDeviceId(), CenterHz: 146_520_000})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ch, err := app.Control.CreateChannel(ctx, &leylinev1.CreateChannelRequest{CaptureId: capture.GetCaptureId(), Mode: leylinev1.DemodMode_NFM, BandwidthHz: 12_500, Persistent: true})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return &leylinev1.ClientInfo{ClientId: "app_window", Kind: "app", Label: "Leyline"}, ch
 }
 
 // jobs is every job the daemon lists.

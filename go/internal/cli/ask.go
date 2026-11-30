@@ -46,7 +46,8 @@ use ley mcp. ask takes its request as an argument, never from stdin, as a
 harness does: it sends the request to a new conversation, or with --continue
 to the newest idle one, and prints every state of the conversation, one
 Conversation a line (NDJSON); --json is implied. A call the assistant would ask about is
-declined unless --yes, which sets the conversation to allow everything. Ctrl-C
+declined unless --yes, which sets the conversation to allow everything and
+allows, once, a call asked after the assistant read received text. Ctrl-C
 stops the turn and a second ends the conversation. --list prints the
 conversations the daemon keeps and --delete removes one.`,
 		Example: `  ley ask --yes "tune to the NOAA weather radio"
@@ -369,7 +370,8 @@ func (r *askRun) watchEnded(err error) error {
 }
 
 // answer settles a pending call: a view tool is answered with an error, since ask has no view, and
-// an action is declined. Under --yes the conversation is AUTO, so no question reaches this run.
+// an action is declined, or allowed once under --yes. Under --yes the conversation is AUTO, so
+// only a question AUTO does not cover reaches this run.
 func (r *askRun) answer(p *leylinev1.PendingAction) error {
 	if p == nil || r.answered[p.GetCallId()] {
 		return nil
@@ -382,7 +384,9 @@ func (r *askRun) answer(p *leylinev1.PendingAction) error {
 		})
 		return r.settled(err)
 	}
-	_, err := r.c.Assistant.ResolveAction(r.ctx, &leylinev1.ResolveActionRequest{ConversationId: ref, CallId: p.GetCallId()})
+	// Under --yes the question is one AUTO does not cover (one asked after the conversation read
+	// received text), and --yes is the run's answer to it: allowed, once.
+	_, err := r.c.Assistant.ResolveAction(r.ctx, &leylinev1.ResolveActionRequest{ConversationId: ref, CallId: p.GetCallId(), Approve: r.o.yes})
 	return r.settled(err)
 }
 

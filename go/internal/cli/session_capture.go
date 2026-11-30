@@ -145,13 +145,28 @@ func (s *verbSession) refuseDisplacing(ctx context.Context, capture *leylinev1.C
 		return s.friendly(&leyline.Error{Code: o.Decline.GetCode(), Message: o.Decline.GetReason(), Target: capture.GetCaptureId()}, input, centre)
 	case *leylinev1.CapturePlan_Retune:
 		var names []string
+		var paused pausedNames
 		for _, c := range o.Retune.GetDisplaced() {
 			if c.GetPriority() == leylinev1.ClaimPriority_PRIORITY_VIEW || isChannelClaim(c, keep, capture) {
 				continue
 			}
+			// The assistant's tools go ahead over the user's own channels and a person's plain
+			// listening, and say whose they paused (mcp_assistant.go).
+			if s.app.yields != nil {
+				if ok, users := s.app.yields(s.State, c); ok {
+					if c.GetHolder().GetClientId() != s.Client.ClientID() {
+						paused.add(s.State, c, users)
+					}
+					continue
+				}
+			}
 			names = append(names, claimName(s.State, c))
 		}
 		if len(names) == 0 {
+			if !paused.empty() {
+				s.app.radioMove = &radioMove{captureID: capture.GetCaptureId(), from: capture.GetCenterHz(), to: centre, paused: paused}
+				s.say("%s", paused.retuneNote())
+			}
 			return nil
 		}
 		return fmt.Errorf("retuning to %s would pause %s%s", units.FormatFrequency(centre), joinAnd(names), s.retuneRemedy())

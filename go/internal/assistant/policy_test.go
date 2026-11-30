@@ -16,7 +16,6 @@ func TestPolicyRows(t *testing.T) {
 		name     string
 		tool     string
 		args     map[string]any
-		isWrite  bool
 		prepare  func(p *Policy)
 		wantAsk  bool
 		wantSays []string
@@ -24,108 +23,104 @@ func TestPolicyRows(t *testing.T) {
 		{name: "a read runs", tool: "get_state", args: map[string]any{}},
 		{name: "help runs", tool: "help", args: map[string]any{"topic": "squelch"}},
 		{name: "list_bookmarks runs", tool: "list_bookmarks", args: map[string]any{}},
-		{name: "tune runs", tool: "tune", args: map[string]any{"frequency": "noaa", "keep": true}, isWrite: true},
-		{name: "set runs", tool: "set", args: map[string]any{"param": "squelch", "value": "-45"}, isWrite: true},
-		{name: "stop runs", tool: "stop", args: map[string]any{}, isWrite: true},
-		{name: "scan runs", tool: "scan", args: map[string]any{"range": "2m"}, isWrite: true},
-		{name: "record runs", tool: "record", args: map[string]any{"target": "146.94", "duration_s": 60, "gate": "squelch"}, isWrite: true},
-		{name: "an unkept decode job runs", tool: "start_decode_job", args: map[string]any{"decoder": "aprs"}, isWrite: true},
-		{name: "an unkept watch to macos runs", tool: "watch", args: map[string]any{"decoder": "same", "notify": "macos"}, isWrite: true},
-		{name: "attach_device runs", tool: "attach_device", args: map[string]any{"kind": "rtltcp", "endpoint": "pi.local:1234"}, isWrite: true},
-		{name: "a first bookmark runs", tool: "add_bookmark", args: map[string]any{"frequency": "147.165", "name": "Club"}, isWrite: true},
-		{name: "a dry-run import runs", tool: "import_chirp", args: map[string]any{"path": "a.csv", "dry_run": true}, isWrite: true},
+		{name: "tune runs", tool: "tune", args: map[string]any{"frequency": "noaa", "keep": true}},
+		{name: "set runs", tool: "set", args: map[string]any{"param": "squelch", "value": "-45"}},
+		{name: "stop runs", tool: "stop", args: map[string]any{}},
+		{name: "scan runs", tool: "scan", args: map[string]any{"range": "2m"}},
+		{name: "record runs", tool: "record", args: map[string]any{"target": "146.94", "duration_s": 60, "gate": "squelch"}},
+		{name: "an unkept decode job runs", tool: "start_decode_job", args: map[string]any{"decoder": "aprs"}},
+		{name: "an unkept watch to macos runs", tool: "watch", args: map[string]any{"decoder": "same", "notify": "macos"}},
+		{name: "attach_device runs", tool: "attach_device", args: map[string]any{"kind": "rtltcp", "endpoint": "pi.local:1234"}},
+		{name: "a first bookmark runs", tool: "add_bookmark", args: map[string]any{"frequency": "147.165", "name": "Club"}},
+		{name: "a dry-run import runs", tool: "import_chirp", args: map[string]any{"path": "a.csv", "dry_run": true}},
+		{name: "listen_summary runs", tool: "listen_summary", args: map[string]any{"target": "146.52"}},
+		{name: "snapshot runs", tool: "snapshot", args: map[string]any{"band": "2m"}},
+		{name: "list_entities runs", tool: "list_entities", args: map[string]any{"protocol": "aprs"}},
+		{name: "undo runs", tool: UndoTool, args: map[string]any{}},
+		{name: "a record of its own runs", tool: "record", args: map[string]any{"target": "146.94", "duration_s": 600}},
+		{
+			name: "a third bookmark runs", tool: "add_bookmark", args: map[string]any{"frequency": "146.52", "name": "Calling"},
+			prepare: func(p *Policy) {
+				p.Ran("add_bookmark", nil, Result{JSON: `{}`})
+				p.Ran("add_bookmark", nil, Result{JSON: `{}`})
+			},
+		},
 
 		{
-			name: "take_over asks and names who", tool: "tune", args: map[string]any{"frequency": "150", "take_over": true}, isWrite: true,
+			name: "take_over asks and names who", tool: "tune", args: map[string]any{"frequency": "150", "take_over": true},
 			prepare: func(p *Policy) { p.Ran("tune", nil, Result{Text: refusal, IsError: true}) },
-			wantAsk: true, wantSays: []string{"another channel or client is using the radio: retuning to 150.000 MHz would pause a terminal's channel on 146.520 MHz", "tune with take_over"},
+			wantAsk: true, wantSays: []string{"retuning to 150.000 MHz would pause a terminal's channel on 146.520 MHz; tune with take_over takes it from them"},
 		},
 		{
-			name: "take_over with no refusal before asks too", tool: "scan", args: map[string]any{"range": "2m", "take_over": true}, isWrite: true,
+			name: "take_over with no refusal before asks too", tool: "scan", args: map[string]any{"range": "2m", "take_over": true},
 			wantAsk: true, wantSays: []string{"did not try without take_over first"},
 		},
 		{
-			name: "a kept watch asks", tool: "watch", args: map[string]any{"decoder": "same", "keep": true}, isWrite: true,
+			name: "a kept watch asks", tool: "watch", args: map[string]any{"decoder": "same", "keep": true},
 			wantAsk: true, wantSays: []string{"kept same job", "after this conversation ends"},
 		},
 		{
-			name: "a kept decode job asks", tool: "start_decode_job", args: map[string]any{"decoder": "aprs", "keep": true}, isWrite: true,
+			name: "a kept decode job asks", tool: "start_decode_job", args: map[string]any{"decoder": "aprs", "keep": true},
 			wantAsk: true, wantSays: []string{"kept aprs job"},
 		},
 		{
-			name: "a kept record asks", tool: "record", args: map[string]any{"target": "146.94", "keep": true}, isWrite: true,
-			wantAsk: true, wantSays: []string{"kept record job"},
-		},
-		{
-			name: "a webhook asks", tool: "watch", args: map[string]any{"decoder": "aprs", "notify": "webhook:https://example.net/hook"}, isWrite: true,
+			name: "a webhook asks", tool: "watch", args: map[string]any{"decoder": "aprs", "notify": "webhook:https://example.net/hook"},
 			wantAsk: true, wantSays: []string{"webhook notifier", "https://example.net/hook"},
 		},
 		{
-			name: "delete_recording always asks", tool: "delete_recording", args: map[string]any{"recording": "job_1"}, isWrite: true,
+			name: "delete_recording always asks", tool: "delete_recording", args: map[string]any{"recording": "job_1"},
 			wantAsk: true, wantSays: []string{"delete the recording job_1", "cannot be undone"},
 		},
 		{
-			name: "remove_bookmark always asks", tool: "remove_bookmark", args: map[string]any{"bookmark": "Club"}, isWrite: true,
-			wantAsk: true, wantSays: []string{`remove the bookmark "Club"`},
+			name: "remove_bookmark always asks", tool: "remove_bookmark", args: map[string]any{"bookmark": "Club"},
+			wantAsk: true, wantSays: []string{`remove the bookmark "Club"`, "cannot be undone"},
 		},
 		{
-			name: "cancelling another client's job asks", tool: "cancel_job", args: map[string]any{"job": "job_other"}, isWrite: true,
+			name: "cancelling another client's job asks", tool: "cancel_job", args: map[string]any{"job": "job_other"},
 			wantAsk: true, wantSays: []string{"cancel job_other, a job the assistant did not start"},
 		},
 		{
-			name: "cancelling its own job runs", tool: "cancel_job", args: map[string]any{"job": "job_mine"}, isWrite: true,
+			name: "cancelling its own job runs", tool: "cancel_job", args: map[string]any{"job": "job_mine"},
 			prepare: func(p *Policy) {
 				p.Ran("start_decode_job", map[string]any{"decoder": "aprs"}, Result{JSON: `{"jobId":"job_mine","state":"JOB_RUNNING"}`})
 			},
 		},
 		{
-			name: "an import without dry_run asks", tool: "import_chirp", args: map[string]any{"path": "club.csv"}, isWrite: true,
-			wantAsk: true, wantSays: []string{"import every channel in club.csv"},
+			name: "an import without dry_run asks", tool: "import_chirp", args: map[string]any{"path": "club.csv"},
+			wantAsk: true, wantSays: []string{"import every channel in club.csv", "overwriting"},
 		},
 		{
-			name: "a third bookmark asks", tool: "add_bookmark", args: map[string]any{"frequency": "146.52", "name": "Calling"}, isWrite: true,
-			prepare: func(p *Policy) {
-				p.Ran("add_bookmark", nil, Result{JSON: `{}`})
-				p.Ran("add_bookmark", nil, Result{JSON: `{}`})
-			},
-			wantAsk: true, wantSays: []string{`a third bookmark change this turn: add "Calling" at 146.52`},
+			name: "list_entities on speech asks", tool: "list_entities", args: map[string]any{"protocol": "speech"},
+			wantAsk: true, wantSays: []string{"paid transcription"},
 		},
 		{
-			name: "a refused bookmark does not count", tool: "add_bookmark", args: map[string]any{"frequency": "146.52", "name": "Calling"}, isWrite: true,
-			prepare: func(p *Policy) {
-				p.Ran("add_bookmark", nil, Result{JSON: `{}`})
-				p.Ran("add_bookmark", nil, Result{Text: "a bad tone", IsError: true})
-			},
-		},
-		{
-			name: "speech asks and says it is unbounded", tool: "start_decode_job", args: map[string]any{"decoder": "speech"}, isWrite: true,
+			name: "speech asks and says it is unbounded", tool: "start_decode_job", args: map[string]any{"decoder": "speech"},
 			wantAsk: true, wantSays: []string{"paid transcription", "live and unbounded"},
 		},
 		{
-			name: "a write after received text asks", tool: "tune", args: map[string]any{"frequency": "146.52"}, isWrite: true,
+			name: "a tune after received text runs", tool: "tune", args: map[string]any{"frequency": "146.52"},
 			prepare: func(p *Policy) { p.Ran("query_records", nil, Result{JSON: `{"records":[]}`}) },
-			wantAsk: true, wantSays: []string{ReceivedReason},
+		},
+		{
+			name: "a delete after received text says why it asks", tool: "delete_recording", args: map[string]any{"recording": "job_1"},
+			prepare: func(p *Policy) { p.Ran("query_records", nil, Result{JSON: `{"records":[]}`}) },
+			wantAsk: true, wantSays: []string{"cannot be undone; " + ReceivedReason},
 		},
 		{
 			name: "a read after received text runs", tool: "get_state", args: map[string]any{},
 			prepare: func(p *Policy) { p.Ran("list_entities", nil, Result{JSON: `{"entities":[]}`}) },
 		},
 		{
-			name: "received text taints the rest of the conversation", tool: "tune", args: map[string]any{"frequency": "146.52"}, isWrite: true,
-			prepare: func(p *Policy) {
-				p.Ran("query_records", nil, Result{JSON: `{"records":[]}`})
-				p.BeginTurn()
-				p.BeginTurn()
-			},
-			wantAsk: true, wantSays: []string{"earlier in this conversation"},
-		},
-		{
-			name: "a view tool's answer taints too", tool: "set", args: map[string]any{"param": "squelch", "value": "-40"}, isWrite: true,
+			name: "a view tool's answer taints too", tool: "watch", args: map[string]any{"decoder": "aprs", "keep": true},
 			prepare: func(p *Policy) { p.Received() },
 			wantAsk: true, wantSays: []string{ReceivedReason},
 		},
 		{
-			name: "the speech decoder's alias asks", tool: "start_decode_job", args: map[string]any{"decoder": "transcribe"}, isWrite: true,
+			name: "a set after a view tool's answer runs", tool: "set", args: map[string]any{"param": "squelch", "value": "-40"},
+			prepare: func(p *Policy) { p.Received() },
+		},
+		{
+			name: "the speech decoder's alias asks", tool: "start_decode_job", args: map[string]any{"decoder": "transcribe"},
 			prepare: func(p *Policy) {
 				p.ResolveDecoder = func(name string) (string, error) {
 					if name == "transcribe" {
@@ -137,19 +132,19 @@ func TestPolicyRows(t *testing.T) {
 			wantAsk: true, wantSays: []string{"paid transcription"},
 		},
 		{
-			name: "a watch on the speech alias asks", tool: "watch", args: map[string]any{"decoder": "Transcribe"}, isWrite: true,
+			name: "a watch on the speech alias asks", tool: "watch", args: map[string]any{"decoder": "Transcribe"},
 			prepare: func(p *Policy) { p.ResolveDecoder = func(string) (string, error) { return "speech", nil } },
 			wantAsk: true, wantSays: []string{"paid transcription"},
 		},
 		{
-			name: "a decoder that cannot be checked asks", tool: "start_decode_job", args: map[string]any{"decoder": "aprs"}, isWrite: true,
+			name: "a decoder that cannot be checked asks", tool: "start_decode_job", args: map[string]any{"decoder": "aprs"},
 			prepare: func(p *Policy) {
 				p.ResolveDecoder = func(string) (string, error) { return "", errors.New("daemon gone") }
 			},
 			wantAsk: true, wantSays: []string{`could not check whether "aprs" is paid transcription`},
 		},
 		{
-			name: "a call that works clears a stale refusal", tool: "tune", args: map[string]any{"frequency": "150", "take_over": true}, isWrite: true,
+			name: "a call that works clears a stale refusal", tool: "tune", args: map[string]any{"frequency": "150", "take_over": true},
 			prepare: func(p *Policy) {
 				p.Ran("tune", nil, Result{Text: refusal, IsError: true})
 				p.Ran("get_state", nil, Result{JSON: `{}`})
@@ -157,7 +152,7 @@ func TestPolicyRows(t *testing.T) {
 			wantAsk: true, wantSays: []string{"did not try without take_over first"},
 		},
 		{
-			name: "several rows give every reason", tool: "watch", args: map[string]any{"decoder": "same", "keep": true, "notify": "webhook:http://h/x"}, isWrite: true,
+			name: "several rows give every reason", tool: "watch", args: map[string]any{"decoder": "same", "keep": true, "notify": "webhook:http://h/x"},
 			wantAsk: true, wantSays: []string{"kept same job", "; add a webhook notifier"},
 		},
 	}
@@ -168,7 +163,7 @@ func TestPolicyRows(t *testing.T) {
 			if tc.prepare != nil {
 				tc.prepare(p)
 			}
-			reason := p.Check(tc.tool, tc.args, tc.isWrite).Reason
+			reason := p.Check(tc.tool, tc.args).Reason
 			if (reason != "") != tc.wantAsk {
 				t.Fatalf("asks = %v (%q), want %v", reason != "", reason, tc.wantAsk)
 			}

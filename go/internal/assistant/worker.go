@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,8 +56,10 @@ var cutShort = map[string]struct {
 const usageTimeout = 5 * time.Second
 
 // ToolServerFunc builds the `ley mcp` server for the daemon on socket, dialled with client kind
-// mcp and label assistant; closeServer ends its presence and connection.
-type ToolServerFunc func(ctx context.Context, socket string) (server *mcp.Server, closeServer func(), err error)
+// mcp and label assistant; closeServer ends its presence and connection. user is the client the
+// person talking to the assistant is at, read at each call, whose channels the server counts as
+// the user's own; it returns nil until a message names one.
+type ToolServerFunc func(ctx context.Context, socket string, user func() *leylinev1.ClientInfo) (server *mcp.Server, closeServer func(), err error)
 
 // Options are the worker's streams and what it builds on.
 type Options struct {
@@ -106,6 +109,9 @@ type worker struct {
 	transcriptFailed bool
 	policy           *Policy
 	undo             undoStack
+	// user is the client the newest message came from (UserMessage.from), which the tool server
+	// reads from another goroutine while a call runs.
+	user atomic.Pointer[leylinev1.ClientInfo]
 	// calls numbers the conversation's tool calls: c1, c2, ...
 	calls int
 }
@@ -173,7 +179,7 @@ func (w *worker) connect(ctx context.Context) error {
 		// The daemon names its socket in the environment too.
 		w.start.Socket, _ = w.opts.LookupEnv(SocketEnv)
 	}
-	server, closeServer, err := w.opts.NewToolServer(ctx, w.start.GetSocket())
+	server, closeServer, err := w.opts.NewToolServer(ctx, w.start.GetSocket(), w.user.Load)
 	if err != nil {
 		return w.fail(leyline.CodeInternal, "the assistant cannot reach the daemon: "+err.Error())
 	}
@@ -197,7 +203,7 @@ func (w *worker) connect(ctx context.Context) error {
 		canonical, _, err := w.client.ResolveDecoder(rctx, name)
 		return canonical, err
 	}
-	w.system = SystemPrompt(w.tools.instructions, w.policy.Mode)
+	w.system = w.prompt()
 	return nil
 }
 
@@ -300,7 +306,7 @@ func (w *worker) serve(ctx context.Context) error {
 // runTurn answers one user message: model, tools, model, until the model ends the turn or the
 // user stops it.
 func (w *worker) runTurn(ctx context.Context, user *leylinev1.UserMessage) error {
-	w.policy.BeginTurn()
+	w.takeUser(user.GetFrom())
 	turn := &leylinev1.Turn{TurnId: ReplyTurnID(user.GetTurnId()), Role: leylinev1.Role_ROLE_ASSISTANT, AtNs: time.Now().UnixNano()}
 	w.appendUser(Block{Type: "text", Text: user.GetText()})
 	if err := w.write(turn); err != nil {
@@ -390,6 +396,9 @@ func (w *worker) runCall(ctx context.Context, turn *leylinev1.Turn, use Block) (
 			args["keep"] = true
 		}
 	}
+	if w.policy.DropUnaskedTakeOver(args) {
+		w.logf("left take_over out of a %s call no refusal asked it for", use.Name)
+	}
 	raw := mustJSON(args)
 	w.calls++
 	call := &leylinev1.ToolCall{CallId: fmt.Sprintf("c%d", w.calls), Tool: use.Name, ArgumentsJson: string(raw), State: leylinev1.ToolCallState_TOOL_CALL_RUNNING, AtNs: time.Now().UnixNano()}
@@ -410,12 +419,12 @@ func (w *worker) runCall(ctx context.Context, turn *leylinev1.Turn, use Block) (
 	if w.tools.IsView(use.Name) {
 		return w.viewCall(ctx, turn, call, result)
 	}
-	if d := w.policy.Check(use.Name, args, w.tools.IsWrite(use.Name)); d.Asks() {
+	if d := w.policy.Check(use.Name, args); d.Asks() {
 		call.State, call.Reason, call.Offers = leylinev1.ToolCallState_TOOL_CALL_AWAITING_APPROVAL, d.Reason, d.Offers
 		if err := w.write(turn); err != nil {
 			return Block{}, notInterrupted, err
 		}
-		ev, intr := w.waitFor(ctx, call.CallId, false)
+		ev, intr := w.waitFor(ctx, call.CallId, false, d.Fresh)
 		if intr != notInterrupted {
 			call.State, call.ResultText = leylinev1.ToolCallState_TOOL_CALL_REFUSED, Stopped
 			return Block{}, intr, w.writeUnlessClosed(turn, intr)
@@ -454,7 +463,7 @@ func (w *worker) viewCall(ctx context.Context, turn *leylinev1.Turn, call *leyli
 	if err := w.write(turn); err != nil {
 		return Block{}, notInterrupted, err
 	}
-	ev, intr := w.waitFor(ctx, call.CallId, true)
+	ev, intr := w.waitFor(ctx, call.CallId, true, false)
 	if intr != notInterrupted {
 		call.State, call.ResultText = leylinev1.ToolCallState_TOOL_CALL_REFUSED, Stopped
 		return Block{}, intr, w.writeUnlessClosed(turn, intr)
@@ -569,7 +578,9 @@ func (w *worker) during(ctx context.Context, fn func(context.Context)) interrupt
 }
 
 // waitFor waits for the answer to one call: ActionResolved, or ViewToolAnswer when view is set.
-func (w *worker) waitFor(ctx context.Context, callID string, view bool) (*leylinev1.WorkerEvent, interrupt) {
+// A switch to AUTO approves a question once, unless fresh: a question asked after received text
+// needs an answer of its own.
+func (w *worker) waitFor(ctx context.Context, callID string, view, fresh bool) (*leylinev1.WorkerEvent, interrupt) {
 	for {
 		var ev *leylinev1.WorkerEvent
 		select {
@@ -586,7 +597,7 @@ func (w *worker) waitFor(ctx context.Context, callID string, view bool) (*leylin
 			return nil, stopped
 		case ev.GetSetMode() != nil:
 			w.setMode(ev.GetSetMode().GetMode())
-			if !view && w.policy.Mode == leylinev1.ApprovalMode_APPROVAL_MODE_AUTO {
+			if !view && !fresh && w.policy.Mode == leylinev1.ApprovalMode_APPROVAL_MODE_AUTO {
 				// In AUTO nothing waits: the question is answered as an approval once, which
 				// grants nothing, so the call runs with its reason and no allowed_by.
 				return &leylinev1.WorkerEvent{Event: &leylinev1.WorkerEvent_Resolved{Resolved: &leylinev1.ActionResolved{
@@ -663,8 +674,25 @@ func (w *worker) setMode(mode leylinev1.ApprovalMode) {
 		mode = leylinev1.ApprovalMode_APPROVAL_MODE_ASK
 	}
 	w.policy.Mode = mode
-	w.system = SystemPrompt(w.tools.instructions, mode)
+	w.system = w.prompt()
 	w.logf("the conversation's mode is now %s", mode)
+}
+
+// takeUser keeps the client a message came from and, when its kind differs from the last one's,
+// builds the prompt for it. A message without one (from a daemon before the field) keeps the last.
+func (w *worker) takeUser(from *leylinev1.ClientInfo) {
+	if from.GetClientId() == "" {
+		return
+	}
+	before := w.user.Swap(from)
+	if before.GetKind() != from.GetKind() {
+		w.system = w.prompt()
+	}
+}
+
+// prompt is the system prompt for the conversation's mode and the user's client.
+func (w *worker) prompt() string {
+	return SystemPrompt(w.tools.instructions, w.policy.Mode, w.user.Load().GetKind())
 }
 
 func (w *worker) logf(format string, args ...any) {

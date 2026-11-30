@@ -90,7 +90,7 @@ file). --json is refused: the whole conversation is JSON already.`,
 // discovers one call in.
 func runMCP(ctx context.Context, app *App) error {
 	app.clientKind, app.clientLabel = "mcp", "ley mcp"
-	srv, err := newMCPServer(ctx, app)
+	srv, err := newMCPServer(ctx, app, nil)
 	if err != nil {
 		return err
 	}
@@ -115,42 +115,20 @@ type mcpServer struct {
 	server *mcp.Server
 	// presenceDone closes when the presence loop has stopped.
 	presenceDone chan struct{}
+	// user is, on the assistant's server, the client the person talking to the assistant is at
+	// (mcp_assistant.go); nil on `ley mcp`.
+	user func() *leylinev1.ClientInfo
 }
 
-// onlyOurs reports whether the only claims standing in the way of a job are this server's own
-// (docs/design/claims.md, "In the clients"): the daemon's plan for req declines it as busy, and
-// every claim that blocks it is held by this server's client, a channel an earlier tune made or
-// the minute of presence after its own write. Those are not somebody else's, so the job may take
-// the radio without take_over. A plan that cannot be had, or that names nobody, is not ours.
-func (srv *mcpServer) onlyOurs(ctx context.Context, req *leylinev1.PlanRequest) bool {
-	if srv.client == nil {
-		return false
-	}
-	p, err := srv.client.Control.Plan(ctx, req)
-	if err != nil {
-		return false
-	}
-	d := p.GetDecline()
-	if d.GetCode() != leyline.CodeDeviceBusy || len(d.GetBlocking()) == 0 {
-		return false
-	}
-	for _, c := range d.GetBlocking() {
-		if c.GetHolder().GetClientId() != srv.client.ClientID() {
-			return false
-		}
-	}
-	return true
-}
-
-// sincePlanWatch bounds how long a job that went ahead over only this server's own claims is
+// sincePlanWatch bounds how long a job that went ahead over claims that yield is
 // watched for taking somebody else's (keepOnlyOurs). The daemon places a job a few hundred
 // milliseconds after StartJob answers.
 const sincePlanWatch = 3 * time.Second
 
-// keepOnlyOurs closes the race onlyOurs leaves open. Plan and StartJob are two calls, so a claim
+// keepOnlyOurs closes the race goesAhead leaves open. Plan and StartJob are two calls, so a claim
 // somebody else makes between them would be taken over without a refusal. It waits for the job
-// to hold its radio and looks for a claim, not this server's and not a view, that the job left
-// DISPLACED. Finding one, it cancels the job at once and returns the refusal naming that claim;
+// to hold its radio and looks for a claim that does not yield (mcp_assistant.go) and is not a
+// view, that the job left DISPLACED. Finding one, it cancels the job at once and returns the refusal naming that claim;
 // otherwise nil. Only a claim that needs the tuning can be displaced: a person's presence with
 // no channel takes the capture as it is (docs/design/claims.md), so it is not looked for.
 func (srv *mcpServer) keepOnlyOurs(ctx context.Context, jobID string) error {
@@ -169,7 +147,6 @@ func (srv *mcpServer) keepOnlyOurs(ctx context.Context, jobID string) error {
 // move that placed it has been published, the job ends, or sincePlanWatch passes, and returns
 // the first claim somebody else holds that the job displaced, with the state it was read from.
 func (srv *mcpServer) displacedSincePlan(ctx context.Context, jobID string) (*leylinev1.GetStateResponse, *leylinev1.Claim) {
-	ours := srv.client.ClientID()
 	deadline := time.Now().Add(sincePlanWatch)
 	// A sweep claims its capture before the first retune; its move is published once the
 	// capture's tuning generation passes the one it was claimed at.
@@ -196,8 +173,10 @@ func (srv *mcpServer) displacedSincePlan(ctx context.Context, jobID string) (*le
 					continue
 				}
 				if c.GetState() == leylinev1.ClaimState_CLAIM_DISPLACED && c.GetDisplacedBy().GetClientId() == jobID &&
-					h != ours && c.GetPriority() != leylinev1.ClaimPriority_PRIORITY_VIEW {
-					return st, c
+					c.GetPriority() != leylinev1.ClaimPriority_PRIORITY_VIEW {
+					if ok, _ := srv.yields(st, c); !ok {
+						return st, c
+					}
 				}
 			}
 		}
@@ -250,8 +229,9 @@ The detector does not overclaim: a detection is a carrier that stood above the m
 
 // newMCPServer dials the daemon, opens the presence stream and registers the
 // tool table. A daemon that is not running is reported the way every verb
-// reports it.
-func newMCPServer(ctx context.Context, app *App) (*mcpServer, error) {
+// reports it. user is set for the assistant's server alone, which also reads
+// its own instructions.
+func newMCPServer(ctx context.Context, app *App, user func() *leylinev1.ClientInfo) (*mcpServer, error) {
 	c, err := app.dial(ctx)
 	if err != nil {
 		return nil, app.notRunning(err)
@@ -260,9 +240,13 @@ func newMCPServer(ctx context.Context, app *App) (*mcpServer, error) {
 		c.Close()
 		return nil, app.notRunning(err)
 	}
-	srv := &mcpServer{app: app, client: c, presenceDone: make(chan struct{})}
+	srv := &mcpServer{app: app, client: c, presenceDone: make(chan struct{}), user: user}
+	instructions := mcpInstructions
+	if user != nil {
+		instructions = assistantInstructions
+	}
 	srv.server = mcp.NewServer(&mcp.Implementation{Name: "leyline", Title: "Leyline SDR", Version: Version},
-		&mcp.ServerOptions{Instructions: mcpInstructions})
+		&mcp.ServerOptions{Instructions: instructions})
 	srv.registerTools()
 	srv.registerResources()
 	go srv.keepPresence(ctx)
@@ -271,10 +255,12 @@ func newMCPServer(ctx context.Context, app *App) (*mcpServer, error) {
 
 // NewAssistantToolServer is the `ley mcp` server the assistant's worker drives in process
 // (docs/dev/assistant.md): the same tools, guards and refusals, dialled with client kind mcp and
-// label assistant so its writes are attributed to the assistant. closeServer ends its presence,
-// and with it every channel and job it started without keep. lookupEnv reads LEYLINE_BOOKMARKS as
-// `ley mcp` does; nil is os.LookupEnv.
-func NewAssistantToolServer(ctx context.Context, socket string, lookupEnv func(string) (string, bool), stderr io.Writer) (server *mcp.Server, closeServer func(), err error) {
+// label assistant so its writes are attributed to the assistant. user is the client the person
+// talking to the assistant is at, read at each call: that client's channels are the user's own,
+// and a person's plain listening is paused without take_over (mcp_assistant.go). closeServer
+// ends its presence, and with it every channel and job it started without keep. lookupEnv reads
+// LEYLINE_BOOKMARKS as `ley mcp` does; nil is os.LookupEnv.
+func NewAssistantToolServer(ctx context.Context, socket string, user func() *leylinev1.ClientInfo, lookupEnv func(string) (string, bool), stderr io.Writer) (server *mcp.Server, closeServer func(), err error) {
 	if lookupEnv == nil {
 		lookupEnv = os.LookupEnv
 	}
@@ -284,7 +270,10 @@ func NewAssistantToolServer(ctx context.Context, socket string, lookupEnv func(s
 		TermWidth: func() int { return 0 }, TermHeight: func() int { return 0 }, ErrTermWidth: func() int { return 0 },
 		clientKind: "mcp", clientLabel: "assistant",
 	}
-	srv, err := newMCPServer(ctx, app)
+	if user == nil {
+		user = func() *leylinev1.ClientInfo { return nil }
+	}
+	srv, err := newMCPServer(ctx, app, user)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -350,6 +339,9 @@ func (srv *mcpServer) toolApp() (*App, *bytes.Buffer, *bytes.Buffer) {
 		TermWidth: func() int { return 0 }, TermHeight: func() int { return 0 }, ErrTermWidth: func() int { return 0 },
 		Style: ui.Style{}, ErrStyle: ui.Style{}, styled: true,
 		clientKind: srv.app.clientKind, clientLabel: srv.app.clientLabel, logFile: srv.app.logFile,
+	}
+	if srv.user != nil {
+		app.yields = srv.yields
 	}
 	return app, &out, &errb
 }
