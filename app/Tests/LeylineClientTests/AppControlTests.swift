@@ -171,7 +171,8 @@ final class AppControlTests: XCTestCase {
         XCTAssertEqual(
             back.keys.sorted(),
             [
-                "alert", "assistant", "assistant_shown", "band", "bandwidth_hz", "bookmark",
+                "alert", "assistant", "assistant_shown", "automations", "band", "bandwidth_hz",
+                "bookmark",
                 "bookmark_rows", "capture", "capture_id", "channel_id", "claims", "decode_with",
                 "decoded",
                 "decoders", "decoding_rows", "entries",
@@ -185,7 +186,7 @@ final class AppControlTests: XCTestCase {
         for key in [
             "alert", "assistant", "capture", "filter_caret", "tooltip", "transport", "view",
             "volume", "window", "tuned_row", "on_air_entry", "log_names", "decoders",
-            "waterfall_tags", "decoding_rows", "claims", "waterfall",
+            "waterfall_tags", "decoding_rows", "automations", "claims", "waterfall",
         ] {
             XCTAssertTrue(back[key] is NSNull, key)
         }
@@ -202,6 +203,21 @@ final class AppControlTests: XCTestCase {
         let tag = try XCTUnwrap((back["waterfall_tags"] as? [[String: Any]])?.first)
         XCTAssertEqual(tag.keys.sorted(), ["hz", "name"])
         XCTAssertEqual(tag["hz"] as? Int, 144_390_000)
+    }
+
+    func testTheSidebarsAutomationRowsWriteEveryKey() throws {
+        let state = ControlViewState(
+            place: "radio",
+            automations: [
+                ControlAutomationRow(
+                    name: "hourly", line: "Every hour · wakes the assistant",
+                    fired: "not fired yet · next 15:00", status: nil, ended: false)
+            ])
+        let back = try object(AppControl.encoded(state))
+        let row = try XCTUnwrap((back["automations"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row.keys.sorted(), ["ended", "fired", "line", "name", "status"])
+        XCTAssertTrue(row["status"] is NSNull)
+        XCTAssertEqual(row["ended"] as? Bool, false)
     }
 
     func testTheInspectorsClaimsWriteTheirKeys() throws {

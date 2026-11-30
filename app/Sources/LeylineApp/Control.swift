@@ -581,6 +581,7 @@ import LeylineClient
                 } ?? [],
                 decoders: Self.decodersState(s),
                 decodingRows: Self.decodingRows(s),
+                automations: Self.automationRows(s),
                 waterfallTags: s.place == .radio && s.showsDecodedNames
                     ? s.shownWaterfallTags.map {
                         ControlWaterfallTag(name: $0.name, hz: $0.frequencyHz)
@@ -601,6 +602,17 @@ import LeylineClient
             guard !rows.isEmpty else { return nil }
             return rows.map {
                 ControlDecodingRow(decoder: $0.decoder, title: $0.title, count: $0.count)
+            }
+        }
+
+        /// The Radio sidebar's automation rows, nil when it shows none.
+        private static func automationRows(_ s: AppSession) -> [ControlAutomationRow]? {
+            let rows = s.automationRows(now: Date())
+            guard !rows.isEmpty else { return nil }
+            return rows.map {
+                ControlAutomationRow(
+                    name: $0.name, line: $0.line, fired: $0.fired, status: $0.statusWords,
+                    ended: $0.isEnded)
             }
         }
 

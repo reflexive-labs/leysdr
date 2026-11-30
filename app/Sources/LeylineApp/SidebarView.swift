@@ -9,7 +9,8 @@
 // raised ground; `Channels` opens the plan picker (`PlanPickerView.swift`). The bands the radio
 // cannot tune fold to one dim line at the top, a bookmark in no band goes under `Other`, and the
 // filter field flattens everything into one list. Above the filter, a row per running decoder
-// (`DecodingRowsView`, in `DecodedNames.swift`). Every rule here is `LeylineClient`'s
+// (`DecodingRowsView`, in `DecodedNames.swift`) and a row per automation (`AutomationRowsView`,
+// in `AutomationsView.swift`). Every rule here is `LeylineClient`'s
 // (`Sidebar.swift`) and the session's; the views read them.
 
 import AppKit
@@ -27,6 +28,8 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             // A row per running decoder (DA-9), above the filter; nothing while none runs.
             DecodingRowsView()
+            // A row per automation the daemon keeps (AU-4), under them; nothing while none.
+            AutomationRowsView()
             filter.padding(.bottom, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

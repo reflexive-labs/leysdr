@@ -239,6 +239,27 @@ public final class AssistantController {
         conversation = nil
     }
 
+    /// Shows another conversation the daemon keeps, in place of the one held: an automation's row
+    /// opens the conversation its wake asks in (`docs/plans/automation.md`, AU-4). The one held
+    /// goes on in the daemon; only this window stops following it. A conversation already held
+    /// is only taken when newer, as `absorb` takes it.
+    public func open(_ c: Leyline_V1_Conversation) {
+        if c.conversationID == conversationID, !isLost {
+            absorb(c)
+            return
+        }
+        watching?.cancel()
+        forgetAnswers()
+        isLost = false
+        notice = nil
+        conversation = c
+        log?("opened \(c.conversationID)")
+        if c.state != .conversationEnded, c.state != .conversationFailed {
+            watch(c.conversationID)
+        }
+        answerViewTool()
+    }
+
     /// Stops watching, for a window that closes or a test that ends. The conversation goes on in
     /// the daemon until it is ended or idles out.
     public func close() {

@@ -230,6 +230,36 @@ final class AssistantControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testOpenTakesAnotherConversationAndWatchesIt() async throws {
+        let fake = FakeAssistantCalls(started: Self.conversation(seq: 1))
+        let controller = try await started(fake)
+        defer { controller.close() }
+        await assertSoon("the first watch never opened") { fake.watches.count == 1 }
+
+        // An automation's row opens the conversation its wake asks in.
+        controller.open(Self.conversation("conv_wake", seq: 7, .conversationWaiting))
+        XCTAssertEqual(controller.conversationID, "conv_wake")
+        XCTAssertEqual(controller.conversation?.seq, 7)
+        await assertSoon("the opened conversation was never watched") { fake.watches.count == 2 }
+        XCTAssertEqual(fake.watches.last?.id, "conv_wake")
+        XCTAssertEqual(fake.watches.last?.since, 7)
+
+        // Opening the one held again takes only a newer copy, and watches nothing more.
+        controller.open(Self.conversation("conv_wake", seq: 5))
+        XCTAssertEqual(controller.conversation?.seq, 7)
+        controller.open(Self.conversation("conv_wake", seq: 8))
+        XCTAssertEqual(controller.conversation?.seq, 8)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(fake.watches.count, 2)
+
+        // An ended one is shown and not watched.
+        controller.open(Self.conversation("conv_old", seq: 3, .conversationEnded))
+        XCTAssertEqual(controller.conversationID, "conv_old")
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(fake.watches.count, 2)
+    }
+
+    @MainActor
     func testABadViewToolInputIsAnsweredAsAnErrorWithoutTheWindow() async throws {
         let fake = FakeAssistantCalls(started: Self.conversation(seq: 1))
         let controller = try await started(fake)

@@ -4885,6 +4885,43 @@ final class AppSession {
     /// New Conversation: the one shown ends, if it is still going, and the panel empties.
     func newConversation() async { await assistant?.clear() }
 
+    // MARK: Automations (docs/plans/automation.md, AU-4)
+
+    /// The Radio sidebar's automation rows at `now`: the active ones, then those that ended a
+    /// few minutes ago (`AutomationRow.rows`).
+    func automationRows(now: Date) -> [AutomationRow] {
+        AutomationRow.rows(state.automations, conversations: state.conversations, now: now)
+    }
+
+    /// A row's stop: `CancelAutomation`, as `ley automations cancel` sends it. The row changes
+    /// when the daemon's event says it ended; a refusal is the notice.
+    func cancelAutomation(_ row: AutomationRow) async {
+        guard let daemon else { return }
+        var ref = Leyline_V1_AutomationRef()
+        ref.automationID = row.id
+        log("automation", "cancel \(row.id) \(row.name)")
+        do {
+            _ = try await daemon.automations.cancelAutomation(ref)
+        } catch {
+            let e = LeylineError(error)
+            log("automation", "cancel \(row.id) refused: \(e.code) \(e.message)")
+            notice = e.message.isEmpty ? e.code : e.message
+        }
+    }
+
+    /// A row that is waiting on you: the panel shows, on the conversation its wake asks in.
+    func openConversation(of row: AutomationRow) {
+        guard
+            let c = state.conversations.first(where: { $0.conversationID == row.conversationID })
+        else {
+            log("automation", "\(row.id): no conversation \(row.conversationID) to open")
+            return
+        }
+        assistant?.open(c)
+        if !assistantShown { assistantShown = true }
+        log("automation", "\(row.id): opened \(c.conversationID) in the assistant")
+    }
+
     /// After every mirror change: a tune that leaves the view brings the view to the tuned
     /// channel, and one inside it leaves the view alone (`ViewWindow.followed`). While a rail
     /// drag moves the capture the station it pushes is not followed, or the thumb would jump

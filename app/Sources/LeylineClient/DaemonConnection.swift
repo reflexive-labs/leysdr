@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One connection to one daemon: the gRPC client over the Unix socket, the identity interceptor,
-// and the nine typed service clients. Lazy like the Go client (`go/pkg/leyline/client.go`):
+// and the ten typed service clients. Lazy like the Go client (`go/pkg/leyline/client.go`):
 // nothing connects until the first RPC, and a socket with no listener fails that RPC with
 // `UNAVAILABLE`. Everything else in this module is built on it.
 
@@ -26,6 +26,7 @@ public final class DaemonConnection: Sendable {
     public let credentials: Leyline_V1_Credentials.Client<Transport>
     public let usage: Leyline_V1_Usage.Client<Transport>
     public let assistant: Leyline_V1_Assistant.Client<Transport>
+    public let automations: Leyline_V1_Automations.Client<Transport>
 
     let client: GRPCClient<Transport>
     private let runner: Task<Void, any Error>
@@ -52,6 +53,7 @@ public final class DaemonConnection: Sendable {
         self.credentials = .init(wrapping: client)
         self.usage = .init(wrapping: client)
         self.assistant = .init(wrapping: client)
+        self.automations = .init(wrapping: client)
         self.runner = Task { try await client.runConnections() }
     }
 
@@ -84,6 +86,7 @@ public final class DaemonConnection: Sendable {
                     < ($1.day, $1.provider, $1.model, $1.feature, $1.scopeID)
             }
             st.conversations.sort { $0.conversationID < $1.conversationID }
+            st.automations.sort { $0.automationID < $1.automationID }
             return st
         } catch {
             throw LeylineError(error)
