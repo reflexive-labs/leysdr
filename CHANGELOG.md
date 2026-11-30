@@ -19,6 +19,14 @@ What changed for someone using Leyline, newest first. Each released version has 
   when you tune it elsewhere; `ley automations` says "waiting for radio" until nobody has used
   the radio for a minute, and then it goes back. `ley automations` shows what each waits for and
   does ("carrier up in 462.55–462.725 MHz ≥10 dB", "listen, record, note gmrs-log.md").
+- **Ask the assistant to follow the traffic on a band.** "Follow the traffic on GMRS and record
+  it", "tell me when the repeater on channel 18 comes up" or "log every over on GMRS for the next
+  hour" becomes an automation that the daemon carries out as each transmission happens: it
+  listens, records each one until it drops, adds a line to a note or posts a notification, with
+  no turn of the assistant's in between. The assistant says whether it is watching now or waiting
+  because you are listening somewhere else, and that nothing of yours was moved; asked later, it
+  says how often the automation fired, which recordings it made and where its note is. It asks
+  first only before an automation that sends to a webhook or runs longer than a day.
 - **The assistant asks only about what cannot be undone.** It tunes, changes settings, scans,
   listens, records, starts its own decoders and adds bookmarks without a question, and each step
   still shows in the panel. It asks before deleting a recording or a bookmark, importing a CHIRP

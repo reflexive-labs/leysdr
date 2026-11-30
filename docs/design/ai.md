@@ -459,8 +459,8 @@ before every tune made the assistant hard to use). An action asks when it is one
 2. **It spends money:** paid transcription. The conversation's own model calls are the
    conversation, and the user started it.
 3. **It sends data off the Mac, or makes something that outlives the conversation and acts on its
-   own:** a webhook notifier, a kept decode job or watch, an automation that lasts longer than a
-   day.
+   own:** a webhook notifier (a watch's, or an automation's notify action), a kept decode job or
+   watch, an automation that lasts longer than a day.
 4. **It interrupts somebody else's work that would be lost:** taking the radio from a recording, a
    decoder or another client's job, changing or stopping another client's channel, cancelling a
    job the assistant did not start or an automation another conversation made.
@@ -473,7 +473,8 @@ the assistant mid-task.
 |---|---|
 | read state, devices, decoders, records, recordings, jobs, help topics, notes, automations | runs |
 | tune, set, scan, monitor, snapshot, listen, record, start an unkept decode job or watch, add a bookmark, write a note, attach a radio, undo | runs, and is reported |
-| make an automation that expires within a day; cancel one of the conversation's own | runs, and is reported |
+| make an automation that expires within a day, on a schedule or a radio event, that listens, records, notes, posts a notification on the Mac or wakes the conversation; cancel one of the conversation's own | runs, and is reported; a carrier automation yields the radio to a person and never interrupts a recording, so it takes nothing from anyone |
+| make an automation whose notify action is a webhook | asks every time, showing the URL |
 | pause the user's own channel, or a channel somebody is only listening on, for any of those | runs, and the result says whose channel it was and whether the radio goes back |
 | delete a recording, remove a bookmark, import a CHIRP file | asks (a delete every time) |
 | start paid transcription | asks, stating how much audio it will send |

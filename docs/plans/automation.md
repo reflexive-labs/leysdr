@@ -271,6 +271,49 @@ too, and could be sent apart from the events; a `when` of a carrier, a record or
 "tell me when the repeater comes up", which need radio triggers, with the live scenario for
 AI-12. AU-1's card in the panel is still the app's.
 
+Done 2026-11-29 for the radio, after AU-3: `create_automation`'s `when` takes `carrier` (`range`
+a band name, a range or one channel such as `ch18`, which watches 6.25 kHz either side;
+`min_snr_db`, `min_hold_s`, `hang_s`, `exclude`, `edge`, `device`), `record` (`decoder_job` or
+`protocol` with `watch`'s filters) and `job` (`job` or `kind`, `states`); `then` takes `listen`
+(`policy`), `record` (`hang_s`), `note` (`name`, `template`) and `notify` (`to`: `macos` or
+`webhook:URL`) beside `wake`, each once, and needs a wake's note only with a wake. The band plan
+goes with a carrier through `fillCarrierPlan`; a band wider than one capture comes back with its
+parts. Decided here: the conversation goes with every automation the assistant makes, a wake or
+not, so the list and the gate know it as the conversation's and `listen` moves the starter's (the
+app's) channel; the cost is that ending the conversation cancels it. The result waits up to 3 s
+for the held monitor and says "watching … now, sharing the radio with your channel on …" or
+"waiting for the radio: you are listening in the app on …; it starts watching on its own when the
+radio is free, and nothing of yours was paused for it". `list_automations` and
+`cancel_automation` give each automation in words: the radio and why, the carriers up, the
+firings and the last summary, the recordings its record jobs left as `ley://recordings` ids, and
+the note. The gate's new row: a `notify` to a webhook asks every time (outward, once only); the
+rest runs within a day, and after received text the outward rows ask in AUTO as before. The prompt
+teaches the split: catch as it happens with a carrier automation, a wake only for judgment,
+folded wakes, a radio wake as received text. Scenarios `follow-gmrs`, `repeater-ch18` and
+`log-gmrs-overs`, scripted, graded by a new `tool_input` check on what `create_automation` was
+asked; e2e `automation_follow_test.go`: the assistant follows a keyed carrier (a recording part,
+a note line, the list in words), a radio wake taints the conversation (a removal asks in AUTO),
+and an automation waits on an rtl_tcp radio a terminal listens elsewhere on.
+
+Left after this:
+- **A person listening inside the range waits the automation.** The held monitor shares a capture
+  only when the range lies on one side of its centre, off the DC hole; the app centres the
+  capture on the channel it tunes, so listening on GMRS ch18 makes a `gmrs-462` automation wait
+  rather than share (reproduced in the e2e with the rtl_tcp radio: a terminal on 146.52 MHz and a
+  range of 146.4 to 146.6 MHz waits with "a terminal is listening on 146.520 MHz"). The planner
+  could retune the capture so both the person's channel and the range fit, as a job may when it
+  displaces nobody; that is the daemon's (`allocateWatch`).
+- **A file radio with no capture waits for ever.** A placed watch tunes to 10% of the rate below
+  the range, which a file radio cannot, even when the file's own centre already makes the range
+  watchable; the placed path could keep the radio's centre when it is watchable.
+- **The automation keeps no list of its recordings.** The list finds them among the jobs the
+  daemon still lists as the automation's, so after a restart or once the finished jobs are
+  trimmed they are no longer named; a `recording_ids` on `Automation` would keep them.
+- **The radio wake's block is quoted whole**, so the assistant's own note in it reads as received
+  text; it could be sent apart from the events.
+- The live scenario for AI-12, and the automation tools on `ley mcp` for actions that need no
+  conversation.
+
 ## Lanes
 
 - **Now:** AU-1 and AU-2, daemon and CLI only. They touch nothing the gate change touches.
