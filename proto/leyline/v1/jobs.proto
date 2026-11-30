@@ -197,7 +197,8 @@ message Scan {
 message NoiseFloorSegment { FrequencyRange range = 1; double floor_dbfs = 2; }
 
 // ---------- Resources ----------
-// URIs: ley://recordings/<id>, ley://scans/<id>, ley://snapshots/<id>, ley://watches/<id>/transcript
+// URIs: ley://recordings/<id>, ley://scans/<id>, ley://snapshots/<id>, ley://watches/<id>/transcript,
+// ley://notes/<name>
 // The store is a plain directory Finder can see; content retrieval locally is a file path.
 
 message Resource {
@@ -221,6 +222,9 @@ enum ResourceKind {
   SNAPSHOT = 3;
   TRANSCRIPT = 4;
   RECORDS = 5;      // ley://records/<job_id>, a kept decode job's records (decode.proto)
+  // ley://notes/<name>, a text file the assistant appends to (Notes, below). Its metadata
+  // carries: name, modified_at_ns. Added 2026-11-29 (docs/plans/automation.md, AU-1).
+  NOTE = 6;
 }
 
 service Jobs {
@@ -249,6 +253,46 @@ service Resources {
   // 2026-09-24 for the window's delete button (docs/design/recording.md, "The wire");
   // `ley recordings delete` is its mirror.
   rpc DeleteResource(ResourceRef) returns (DeletedResource);
+}
+
+// ---------- Notes ----------
+// A note is a text file under the daemon's data directory (`<data>/notes/<name>`) that a client,
+// the assistant above all, appends to and a person opens: a log of a band, a summary of a night.
+// It is a resource, ley://notes/<name>: ListResources(NOTE) lists them, ResolveLocalPath hands
+// back the file and DeleteResource removes it. Nothing in the contract truncates or replaces one,
+// so an append can never lose what is already there. Added 2026-11-29
+// (docs/plans/automation.md, AU-1).
+//
+// A name is lower-case letters, digits and `-`, starting with a letter or a digit, at most 64
+// characters before one of the extensions `.md`, `.txt` or `.csv`: "gmrs-log.md". Anything else
+// is INVALID_ARGUMENT. A note stops growing at 1 MiB and the folder at 64 notes, each with
+// FAILED_PRECONDITION and a message that says which.
+
+message Note {
+  string name = 1;               // "gmrs-log.md"
+  string uri = 2;                // ley://notes/gmrs-log.md
+  uint64 size_bytes = 3;
+  int64 created_at_ns = 4;       // CLOCK_REALTIME
+  int64 modified_at_ns = 5;      // CLOCK_REALTIME of the last append
+}
+
+// Creates the note when it does not exist, then adds `text` to its end, followed by a newline
+// when it does not end in one. Empty text is INVALID_ARGUMENT.
+message AppendNoteRequest {
+  string name = 1;
+  string text = 2;
+}
+message NoteRef { string name = 1; }  // a bare name or its ley://notes/<name> uri
+message NoteText {
+  Note note = 1;
+  string text = 2;               // the whole file, as UTF-8; at most 1 MiB by the cap above
+}
+
+service Notes {
+  // Returns the note as it stands after the append.
+  rpc AppendNote(AppendNoteRequest) returns (Note);
+  // The whole note. INVALID_ARGUMENT for a note that does not exist.
+  rpc ReadNote(NoteRef) returns (NoteText);
 }
 
 message StartJobRequest {
