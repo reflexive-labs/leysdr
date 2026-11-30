@@ -707,7 +707,7 @@ scenes:
       - {cmd: click, x: 804, y: 400}
       - {cmd: wait, seconds: 1}
       - {cmd: state, expect: {tuned_hz: 146939345, bookmark: null, tooltip: null}}
-      - {cmd: menu, menu: "View>Show Assistant", read: true, expect: {title: Show Assistant, enabled: true, checked: false, items.9: Hide Inspector}}
+      - {cmd: menu, menu: "View>Show Assistant", read: true, expect: {title: Show Assistant, enabled: true, checked: false, items.10: Hide Inspector}}
       - {cmd: menu, menu: "View>Show Assistant"}
       - {cmd: wait, seconds: 1}
       - {cmd: state, expect: {assistant_shown: true, window.min_width: 1221, assistant.input: "", assistant.state: null}}
@@ -1024,19 +1024,17 @@ scenes:
       - {cmd: state, expect: {assistant.state: ready}}
       - {cmd: ax, name: declined}
       - {cmd: ley, args: [bookmarks], expect_stdout: APRS}
-      # A take over: the line under the sentence says it takes the radio, in words and without
-      # `take_over`; Decline, Allow in this chat and Allow; once it is allowed in this chat, the
-      # second take over runs without a card.
+      # A take over of the window's own channel (AI-21): the sender's channel is theirs, so both
+      # tunes run without a card and are reported, and the take_over the model asked for is not
+      # needed. A take over that stops a recording, a decoder or a job still asks; no scene
+      # reaches that card yet.
       - {cmd: press, identifier: assistant.input}
       - {cmd: type, text: take the radio for 146.94}
       - {cmd: key, keys: return}
-      - {cmd: wait, seconds: 2}
-      - {cmd: state, expect: {assistant.state: waiting for you, assistant.question: The assistant wants to tune to 146.94., assistant.note: It takes the radio from whoever is using it., assistant.buttons.3.id: assistant.decline, assistant.buttons.4.id: assistant.allow.conversation, assistant.buttons.5.id: assistant.allow}}
+      - {cmd: wait, seconds: 3}
+      - {cmd: state, expect: {assistant.state: ready, assistant.question: null, assistant.buttons.2.title: "tune frequency 146.94 · keep true, done", assistant.buttons.3.title: "tune frequency 147.18 · keep true, done"}}
       - {cmd: snapshot, name: takeover}
       - {cmd: ax, name: takeover}
-      - {cmd: press, identifier: assistant.allow.conversation}
-      - {cmd: wait, seconds: 3}
-      - {cmd: state, expect: {assistant.state: ready, assistant.buttons.2.title: "tune frequency 146.94 · keep true · take_over true, done", assistant.buttons.3.title: "tune frequency 147.18 · keep true · take_over true, done"}}
       # A delete offers Decline and Allow alone, enabled at once; while it waits the field takes
       # typing, Return keeps it, and the line under the field says why.
       - {cmd: press, identifier: assistant.input}
