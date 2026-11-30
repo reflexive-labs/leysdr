@@ -406,6 +406,9 @@ func (srv *mcpServer) tune(ctx context.Context, _ *mcp.CallToolRequest, in tuneA
 		units.FormatFrequency(o.freq), strings.ToUpper(leyline.ModeName(o.mode)), sq, deviceName(s.device),
 		s.Channel.GetChannelId(), s.Capture.GetCaptureId())
 	switch {
+	case in.Keep && srv.user != nil:
+		// The assistant's words for it are its own tool's, not a command for the person.
+		fmt.Fprintln(app.Stdout, "kept: it runs on after this conversation ends, until the stop tool or the person ends it.")
 	case in.Keep:
 		fmt.Fprintln(app.Stdout, "kept: it runs on after this server exits; cancel it with 'ley stop'.")
 	default:
