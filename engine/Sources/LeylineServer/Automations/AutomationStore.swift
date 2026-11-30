@@ -364,15 +364,26 @@ actor AutomationStore {
             automation = current
         }
         if !summaries.isEmpty { event.text += ": " + summaries.joined(separator: ", ") }
-        if automation.then.contains(where: { if case .wake? = $0.kind { true } else { false } }),
-           automation.state == .automationActive
+        let wakes = automation.then.contains(where: { if case .wake? = $0.kind { true } else { false } })
+        // Whether the conversation can take the wake, read before the wake is folded in: the
+        // pending wake and the words saying why it waits appear together, never a pending wake
+        // that still reads "fired" while the offer is on its way (`deliverPending` suspends).
+        var waits: String?
+        if wakes, let state = await lookup(automation.conversationID),
+           case .busy(let why)? = ConversationStore.wakeOutcome(blockedBy: state)
         {
+            waits = "the wake waits: \(why)"
+            guard let current = automations[id] else { return }
+            automation = current
+        }
+        if wakes, automation.state == .automationActive {
             Self.fold(event, into: &automation.pendingWake)
             summaries.append("a wake for \(automation.conversationID)")
         }
         var result = Leyline_V1_FiringResult()
         result.atNs = now
         result.summary = summaries.isEmpty ? "fired" : "fired: " + summaries.joined(separator: ", ")
+        if let waits, automation.hasPendingWake { result.summary = waits }
         if let error { result.error = ProtoMapping.errorDetail(error) }
         automation.lastResult = result
         automations[id] = automation

@@ -418,4 +418,26 @@ final class ConversationStoreTests: XCTestCase {
             XCTAssertNotEqual(kill(pid, 0), 0, "worker \(n) has gone")
         }
     }
+
+    /// A message accepted while its worker starts holds the conversation: the conversation still
+    /// reads IDLE then, and a wake offered in that moment used to pass the same check and go in
+    /// first, so the person's message was refused. Ordered by the store's own flag, not a sleep.
+    func testAWakeWaitsForAMessageWhoseWorkerIsStarting() async throws {
+        let dir = try makeTempDir("conversations")
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        try keep(kept(1, daysAgo: 0), in: dir)
+        let store = try await makeStore(in: dir, scripts: ["heard\nend", "heard\nend"])
+        await store.load()
+        let id = "conv_0001"
+        let client = client
+        let user = Task { try await store.send(id, text: "what is on GMRS", by: client) }
+        // The kept conversation has no worker, so the send suspends to start one.
+        while await !store.accepting.contains(id) { await Task.yield() }
+        let outcome = await store.wake(.init(conversationID: id, text: "<wake>", origin: .radioWake, automationID: "auto_x"))
+        XCTAssertEqual(outcome, .busy("the conversation is on a turn"))
+        let sent = try await user.value
+        XCTAssertEqual(sent.turns.last?.text, "what is on GMRS", "the person's message goes in")
+        XCTAssertEqual(sent.turns.last?.origin, .unspecified)
+        await store.stopAll()
+    }
 }

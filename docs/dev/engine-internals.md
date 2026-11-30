@@ -1110,7 +1110,10 @@ A wake is `ConversationStore.wake` (`ConversationStore+Wake.swift`): `send` as t
 the user turn's `origin` (`SCHEDULE_WAKE` for a schedule, `RADIO_WAKE` for a carrier, a record or
 a job, which the worker treats as received text) and
 `automation_id` set, and `UserMessage` carrying both and `no_view_tools`, since the app may be
-closed and a view call nobody answers would wait for ever. Only an `IDLE` conversation takes one:
+closed and a view call nobody answers would wait for ever. A message `send` has accepted holds the
+conversation from that instant (`accepting`), while its worker starts and before it reads
+THINKING, so neither a wake nor a second message gets in ahead of it. Only an `IDLE` conversation
+takes one:
 `THINKING` and `WAITING` (a question in a woken turn included) leave it in `pending_wake`, `ENDED`
 or `FAILED` or a deleted conversation cancel the automation (`CONVERSATION_GONE`), and a wake the
 conversation store refuses for another reason (no key, no `ley`) is dropped with its error in
