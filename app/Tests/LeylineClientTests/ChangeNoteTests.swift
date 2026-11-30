@@ -161,4 +161,26 @@ final class ChangeNoteTests: XCTestCase {
         XCTAssertEqual(ChangeNote.author(Self.client("x", kind: "", label: "")), "another client")
         XCTAssertEqual(ChangeNote.author(Self.client("x", kind: "other", label: "pi")), "pi")
     }
+
+    /// The daemon's automation acts as a `job` client under its own id with its name quoted as
+    /// the label (`AutomationRuntime.identity`); a decode job's is its job id.
+    func testAnAutomationIsNamedByItsName() {
+        let gmrs = Self.client("auto_01J", kind: "job", label: "\"GMRS watch\"")
+        XCTAssertEqual(ChangeNote.author(gmrs), "the automation \"GMRS watch\"")
+        XCTAssertEqual(
+            ChangeNote.author(Self.client("auto_01J", kind: "job", label: "")), "an automation")
+        XCTAssertEqual(
+            ChangeNote.author(Self.client("job_01J", kind: "job", label: "job_01J")), "a job")
+    }
+
+    func testAnAutomationsListenMovingTheWindowsChannelIsAttributedToIt() {
+        var s = tuned()
+        let gmrs = Self.client("auto_01J", kind: "job", label: "\"GMRS watch\"")
+        // Listen writes the offset, then the mode (`AutomationRuntime.write`).
+        s.apply(event(3, .channel(channel(squelch: -60, offset: 562_500)), by: gmrs))
+        let note = ChangeNote.latest(for: s.channel("chan_1")!, in: s, selfClientID: "app_self")
+        XCTAssertEqual(
+            note?.text, "The automation \"GMRS watch\" moved this channel to 146.5625 MHz.")
+        XCTAssertEqual(note?.author, "the automation \"GMRS watch\"")
+    }
 }

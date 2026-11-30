@@ -132,9 +132,16 @@ public struct ChangeNote: Sendable, Equatable {
 
     /// A readable name for a client, as `ley` names them (`whoChanged` in
     /// `go/internal/cli/change.go`): the assistant's tool server, an MCP client labelled
-    /// `assistant`, as itself, and the rest by kind.
+    /// `assistant`, as itself, an automation by its name, and the rest by kind. An automation acts
+    /// as a `job` client under its own id (`auto_…`) with its name, quoted, as the label
+    /// (`AutomationRuntime.identity` in the daemon), so its listen moving the window's channel
+    /// reads `The automation "GMRS watch" moved this channel to 462.5625 MHz.`
     public static func author(_ client: Leyline_V1_ClientInfo) -> String {
         if client.kind == "mcp" && client.label == "assistant" { return "the assistant" }
+        if client.kind == "job", client.clientID.hasPrefix("auto_") {
+            let name = client.label.trimmingCharacters(in: CharacterSet(charactersIn: "\"“” "))
+            return name.isEmpty ? "an automation" : "the automation \"\(name)\""
+        }
         switch client.kind {
         case "cli": return "another terminal"
         case "app": return "the app"
