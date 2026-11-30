@@ -21,9 +21,13 @@ public enum RadioHealth {
         c.state == .captureActive || c.state == .captureStalled
     }
 
-    /// The device menu's state line under the radio's name.
-    public static func stateWords(_ d: Leyline_V1_DeviceDescriptor) -> String {
-        switch d.state {
+    /// The device menu's state line under the radio's name; for a radio another program holds,
+    /// who holds it (`RadioHolder.stateWords`). `daemonPID` is the connected daemon's.
+    public static func stateWords(_ d: Leyline_V1_DeviceDescriptor, daemonPID: Int64 = 0)
+        -> String
+    {
+        if let holder = RadioHolder(d, daemonPID: daemonPID) { return holder.stateWords }
+        return switch d.state {
         case .available: "connected"
         case .inUse: "connected, in use"
         case .disconnected: "unplugged"
@@ -41,10 +45,14 @@ public enum RadioHealth {
         return "\(name) is not answering: unplug it and plug it back in"
     }
 
-    /// The device chip's tooltip: the radio's name, and what is wrong with it if anything is.
-    public static func tooltip(name: String, device d: Leyline_V1_DeviceDescriptor?) -> String {
+    /// The device chip's tooltip: the radio's name, and what is wrong with it if anything is,
+    /// another program holding it included.
+    public static func tooltip(
+        name: String, device d: Leyline_V1_DeviceDescriptor?, daemonPID: Int64 = 0
+    ) -> String {
         guard let d else { return name }
         if let advice = advice(d) { return advice }
+        if let holder = RadioHolder(d, daemonPID: daemonPID) { return holder.sentence(for: d) }
         return d.state == .disconnected ? name + ", unplugged" : name
     }
 
