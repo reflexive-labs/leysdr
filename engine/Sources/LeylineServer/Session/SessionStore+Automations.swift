@@ -21,4 +21,16 @@ extension SessionStore {
         automationPublishedVersions[id] = version
         emit(.automation(automation), captureID: nil, by: by)
     }
+
+    /// The channels a client owns on a capture, for an automation's listen to move: the client's
+    /// listening channel is one of its own on the capture the automation holds.
+    func channelsOwned(by clientID: String, on captureID: CaptureID) -> [ChannelID] {
+        channels.filter { $0.value.owner.id == clientID && $0.value.captureID == captureID }
+            .map(\.key).sorted { $0.string < $1.string }
+    }
+
+    /// Whether the channel exists and sits on the capture.
+    func channel(_ id: ChannelID, isOn captureID: CaptureID) -> Bool {
+        channels[id]?.captureID == captureID
+    }
 }

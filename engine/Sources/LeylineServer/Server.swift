@@ -61,6 +61,8 @@ package final class Daemon: Sendable {
         var conversationTiming = ConversationStore.Timing()
         /// The automations' clock and tick; a test brings its own clock, or ticks by hand.
         var automationTiming = AutomationStore.Timing()
+        /// The radio side's clock and how often a held monitor tries for the radio again.
+        var automationRadioTiming = AutomationRuntime.Timing()
         /// `--file-scan-dwell`: the shortest dwell a scan on a file device runs at, in ms; 0 leaves
         /// the request's. A check scene sets it to see a sweep in progress; other radios ignore it.
         package var fileScanDwellMs: UInt32 = 0
@@ -152,6 +154,7 @@ package final class Daemon: Sendable {
     let conversations: ConversationStore
     /// The automations, which wake those conversations.
     let automations: AutomationStore
+    let runtime: AutomationRuntime
     private let server: GRPCServer<HTTP2ServerTransport.Posix>
     private let log = Logger(label: "leyline.daemon")
     /// `secretStoreLocation` of the key store, logged at start-up.
@@ -207,6 +210,11 @@ package final class Daemon: Sendable {
             await session.publishAutomation($0, version: $1, by: $2)
         }
         hearing.fill(automations)
+        // The radio side of the automations: what watches a carrier, a record or a job, and what
+        // listens, records, notes and notifies.
+        runtime = AutomationRuntime(jobs: jobs, session: store, notes: notes, timing: config.automationRadioTiming) {
+            try? await conversationStore.get($0).startedBy
+        }
         // Transport policy for a local, user-trusted socket. The default keepalive policy counts any
         // client PING arriving sooner than five minutes after the previous one as a strike while a
         // stream is open and sends GOAWAY on the third strike — but grpc-go pings for bandwidth
@@ -319,6 +327,8 @@ package final class Daemon: Sendable {
         // After the conversations, so a wake that waited across the restart finds its own.
         let automations = automations
         await automations.load()
+        await runtime.attach(automations)
+        await automations.attach(runtime: runtime)
         await store.setAutomationsProvider { await automations.list() }
         await automations.start()
         log.info("AI keys in \(secretsLocation)")

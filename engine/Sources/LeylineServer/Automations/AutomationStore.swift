@@ -80,6 +80,9 @@ actor AutomationStore {
     private let wake: Waker
     private let lookup: ConversationLookup
     private let publish: Publisher
+    /// The radio side: what watches a radio `when` and carries out listen, record, note and
+    /// notify. Nil in a test of the clock alone, where only a wake does anything.
+    private var runtime: AutomationRuntime?
     private var automations: [String: Leyline_V1_Automation] = [:]
     /// Bumps on every change, so the event plane can drop a publish a newer one overtook.
     private var version: UInt64 = 0
@@ -101,6 +104,11 @@ actor AutomationStore {
     /// `<store>/automations.json`.
     static func path(inStore storePath: String) -> String { storePath + "/" + fileName }
 
+    /// Gives the store its radio side, before `start()`.
+    func attach(runtime: AutomationRuntime) {
+        self.runtime = runtime
+    }
+
     // MARK: Lifetime
 
     /// Reads the kept automations, before the daemon serves. Those that ended more than
@@ -115,7 +123,9 @@ actor AutomationStore {
             log.error("\(path) is not a list of automations; starting with none and leaving the file as it is")
             return
         }
-        for automation in kept.automations where !automation.automationID.isEmpty {
+        for var automation in kept.automations where !automation.automationID.isEmpty {
+            // The radio it held was the last daemon's; `start()` holds it again.
+            automation.clearRadio()
             automations[automation.automationID] = automation
         }
         dropOldEnded()
@@ -125,8 +135,14 @@ actor AutomationStore {
         }
     }
 
-    /// Starts the tick, unless the timing has none.
-    func start() {
+    /// Arms every active automation whose `when` is on the radio, so a carrier automation holds
+    /// its range again after a restart, and starts the tick, unless the timing has none.
+    func start() async {
+        if let runtime {
+            for automation in list().reversed() where automation.state == .automationActive && Self.isRadio(automation.when) {
+                await runtime.arm(automation)
+            }
+        }
         guard ticker == nil, let every = timing.tickEvery else { return }
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -138,9 +154,10 @@ actor AutomationStore {
     }
 
     /// Stops the tick, for the daemon's shutdown. What is kept is on disk already.
-    func stop() {
+    func stop() async {
         ticker?.cancel()
         ticker = nil
+        await runtime?.stopAll()
     }
 
     // MARK: Reads
@@ -176,26 +193,30 @@ actor AutomationStore {
         let expires = now + lastsMs * 1_000_000
         let maxFirings = request.maxFirings == 0 ? Self.defaultMaxFirings : request.maxFirings
         try Self.validate(request.when, now: now, expires: expires)
-        try Self.validate(request.then)
+        try Self.validate(request.then, when: request.when)
+        try await runtime?.check(request.when)
 
         let conversationID = request.conversationID
-        guard !conversationID.isEmpty else {
+        let wakes = request.then.contains { if case .wake? = $0.kind { true } else { false } }
+        if wakes, conversationID.isEmpty {
             throw EngineError.invalidArgument("a wake needs the conversation it starts a turn in (conversation_id)",
                                               target: "conversation_id")
         }
-        guard let state = await lookup(conversationID) else {
-            throw EngineError.invalidArgument("there is no conversation called \(conversationID)", target: conversationID)
-        }
-        guard state != .conversationEnded, state != .conversationFailed else {
-            throw EngineError.failedPrecondition("\(conversationID) has ended; a wake needs a conversation that is going on",
-                                                 target: conversationID)
-        }
-        // Checked after the lookup's suspension, so two creates at once cannot both take the last place.
-        let held = automations.values.filter { $0.conversationID == conversationID && $0.state == .automationActive }.count
-        guard held < Self.perConversation else {
-            throw EngineError.failedPrecondition(
-                "\(conversationID) already has \(Self.perConversation) active automations, the most a conversation holds; cancel one first",
-                target: conversationID)
+        if !conversationID.isEmpty {
+            guard let state = await lookup(conversationID) else {
+                throw EngineError.invalidArgument("there is no conversation called \(conversationID)", target: conversationID)
+            }
+            guard state != .conversationEnded, state != .conversationFailed else {
+                throw EngineError.failedPrecondition("\(conversationID) has ended; an automation needs a conversation that is going on",
+                                                     target: conversationID)
+            }
+            // Checked after the lookup's suspension, so two creates at once cannot both take the last place.
+            let held = automations.values.filter { $0.conversationID == conversationID && $0.state == .automationActive }.count
+            guard held < Self.perConversation else {
+                throw EngineError.failedPrecondition(
+                    "\(conversationID) already has \(Self.perConversation) active automations, the most a conversation holds; cancel one first",
+                    target: conversationID)
+            }
         }
 
         var automation = Leyline_V1_Automation()
@@ -211,9 +232,11 @@ actor AutomationStore {
         automation.state = .automationActive
         automation.nextFireAtNs = Self.firstFire(of: automation.when, after: now, timeZone: timing.timeZone)
         automations[automation.automationID] = automation
-        log.info("\(client.kind) \(client.label) created \(automation.automationID) \"\(name)\" for \(conversationID): \(Self.describe(automation.when, timeZone: timing.timeZone))")
+        let whose = conversationID.isEmpty ? "" : " for \(conversationID)"
+        log.info("\(client.kind) \(client.label) created \(automation.automationID) \"\(name)\"\(whose): \(Self.describe(automation.when, timeZone: timing.timeZone))")
         await commit(automation.automationID, by: client)
-        return automation
+        if Self.isRadio(automation.when) { await runtime?.arm(automation) }
+        return automations[automation.automationID] ?? automation
     }
 
     /// Ends the automation CANCELLED and drops a wake that waits. One already ended is returned
@@ -242,14 +265,16 @@ actor AutomationStore {
                 continue
             }
             guard automation.nextFireAtNs != 0, automation.nextFireAtNs <= now else { continue }
-            fire(id, due: automation.nextFireAtNs, now: now)
+            await fire(id, due: automation.nextFireAtNs, now: now)
             changed.append(id)
         }
-        for id in changed { await commit(id, by: .daemon) }
-        if dropOldEnded() { save() }
+        // The wakes are offered before the firings are written and published, so what a firing
+        // left waiting says why as soon as anybody can read it.
         for conversationID in Set(automations.values.filter(\.hasPendingWake).map(\.conversationID)).sorted() {
             await deliverPending(to: conversationID)
         }
+        for id in changed { await commit(id, by: .daemon) }
+        if dropOldEnded() { save() }
     }
 
     /// Hears a conversation change: an idle one is offered the wakes that wait for it, and one
@@ -272,12 +297,10 @@ actor AutomationStore {
 
     // MARK: Firing
 
-    /// Fires a due schedule: counts it, works out the next time, folds the event into the wake and
-    /// ends the automation if this was its last firing. The wake itself goes in `deliverPending`.
-    private func fire(_ id: String, due: Int64, now: Int64) {
+    /// Fires a due schedule: works out the next time and carries out the firing. The wake itself
+    /// goes in `deliverPending`.
+    private func fire(_ id: String, due: Int64, now: Int64) async {
         guard var automation = automations[id] else { return }
-        automation.firings += 1
-        automation.lastFiredAtNs = now
         var text = "the schedule fired (\(Self.describe(automation.when, timeZone: timing.timeZone)))"
         if now - due > Self.lateAfterNs {
             text += ", late: it was due at \(Self.clock(due, timeZone: timing.timeZone)) and the daemon was not running"
@@ -285,26 +308,79 @@ actor AutomationStore {
         var event = Leyline_V1_AutomationEvent()
         event.atNs = now
         event.text = text
-        var summaries: [String] = []
-        for action in automation.then {
-            switch action.kind {
-            case .wake?:
-                Self.fold(event, into: &automation.pendingWake)
-                summaries.append("a wake for \(automation.conversationID)")
-            default:
-                break
-            }
-        }
         automation.nextFireAtNs = Self.nextFire(of: automation.when, due: due, now: now, timeZone: timing.timeZone)
+        automations[id] = automation
+        await carryOut(id, RadioFiring(event: event), now: now)
+    }
+
+    /// Hears a radio `when` fire (`AutomationRuntime`): carries the firing out, and offers its wake
+    /// to the conversation at once rather than at the next tick.
+    func radioFired(_ id: String, _ firing: RadioFiring) async {
+        guard let automation = automations[id], automation.state == .automationActive else { return }
+        let now = timing.now()
+        if now >= automation.expiresAtNs {
+            end(id, .expired, "it expired, as set when it was made", by: nil)
+            await commit(id, by: .daemon)
+            return
+        }
+        await carryOut(id, firing, now: now)
+        await commit(id, by: .daemon)
+        if automations[id]?.hasPendingWake == true { await deliverPending(to: automation.conversationID) }
+    }
+
+    /// Hears what a carrier automation's radio is doing, and publishes it with the automation.
+    func radioChanged(_ id: String, _ radio: Leyline_V1_AutomationRadio) async {
+        guard var automation = automations[id], automation.state == .automationActive, automation.radio != radio else { return }
+        automation.radio = radio
+        automations[id] = automation
+        await commit(id, by: .daemon)
+    }
+
+    /// One firing: counted when it counts, the radio's actions carried out, its event (with what
+    /// they did) folded into the wake, the result kept, and the automation ended if this was its
+    /// last firing. The caller commits.
+    private func carryOut(_ id: String, _ firing: RadioFiring, now: Int64) async {
+        guard var automation = automations[id], automation.state == .automationActive else { return }
+        if firing.counts {
+            automation.firings += 1
+            automation.lastFiredAtNs = now
+            // Kept before the actions suspend, so a firing that lands meanwhile counts after this one.
+            automations[id] = automation
+        }
+        var event = firing.event
+        var summaries: [String] = []
+        var error: EngineError?
+        let acts = automation.then.contains { if case .wake? = $0.kind { false } else { $0.kind != nil } }
+        if acts {
+            if let runtime {
+                let done = await runtime.act(automation, firing)
+                summaries = done.summaries
+                error = done.error
+            } else {
+                summaries = ["no radio side here to carry out its actions"]
+            }
+            // The actions suspend, and the automation may have been cancelled or fired again meanwhile.
+            guard let current = automations[id] else { return }
+            automation = current
+        }
+        if !summaries.isEmpty { event.text += ": " + summaries.joined(separator: ", ") }
+        if automation.then.contains(where: { if case .wake? = $0.kind { true } else { false } }),
+           automation.state == .automationActive
+        {
+            Self.fold(event, into: &automation.pendingWake)
+            summaries.append("a wake for \(automation.conversationID)")
+        }
         var result = Leyline_V1_FiringResult()
         result.atNs = now
         result.summary = summaries.isEmpty ? "fired" : "fired: " + summaries.joined(separator: ", ")
+        if let error { result.error = ProtoMapping.errorDetail(error) }
         automation.lastResult = result
         automations[id] = automation
-        log.info("\(id) fired (\(automation.firings) of \(automation.maxFirings))")
+        log.info("\(id) fired (\(automation.firings) of \(automation.maxFirings)): \(event.text)")
+        guard automation.state == .automationActive else { return }
         if case .onceAtNs? = automation.when.schedule.kind {
             end(id, .once, "its one time came", by: nil)
-        } else if automation.firings >= automation.maxFirings {
+        } else if firing.counts, automation.firings >= automation.maxFirings {
             end(id, .maxFirings, "it fired \(automation.maxFirings) times, its most", by: nil)
         }
     }
@@ -387,7 +463,12 @@ actor AutomationStore {
         for event in pending.events {
             lines.append("- \(Self.clock(event.atNs, timeZone: zone)) \(Self.plain(event.text))")
         }
-        lines.append("It also did: nothing else; waking you is its only action.")
+        let others = automation.then.compactMap { Self.word(for: $0) }
+        if others.isEmpty {
+            lines.append("It also did: nothing else; waking you is its only action.")
+        } else {
+            lines.append("It also does, each time: \(others.joined(separator: ", ")); what each did is after its event.")
+        }
         var limits = "Firing \(automation.firings) of at most \(automation.maxFirings)"
         switch automation.state {
         case .automationActive:
@@ -432,6 +513,7 @@ actor AutomationStore {
         if let client { ended.by = client.proto }
         automation.ended = ended
         automation.nextFireAtNs = 0
+        automation.clearRadio()
         if automation.state == .automationCancelled { automation.clearPendingWake() }
         automations[id] = automation
     }
@@ -444,6 +526,28 @@ actor AutomationStore {
         guard let automation = automations[id] else { return }
         version += 1
         await publish(automation, version, client)
+        // An automation that has ended lets go of its radio and of what it started.
+        if automation.state != .automationActive, Self.isRadio(automation.when) { await runtime?.disarm(id) }
+    }
+
+    /// Whether the `when` is on the radio rather than the clock.
+    static func isRadio(_ when: Leyline_V1_AutomationTrigger) -> Bool {
+        switch when.kind {
+        case .carrier?, .record?, .job?: true
+        case .schedule?, nil: false
+        }
+    }
+
+    /// An action other than the wake, as the wake block names it.
+    static func word(for action: Leyline_V1_AutomationAction) -> String? {
+        switch action.kind {
+        case .listen?: "listen"
+        case .record?: "record"
+        case .note(let note)?: "note in \(note.name)"
+        case .notify(let notify)?:
+            if case .webhook? = notify.target { "notify by webhook" } else { "notify on the Mac" }
+        case .wake?, nil: nil
+        }
     }
 
     private func save() {
@@ -490,9 +594,49 @@ actor AutomationStore {
     // MARK: Validation
 
     static func validate(_ when: Leyline_V1_AutomationTrigger, now: Int64, expires: Int64) throws {
-        guard case .schedule(let schedule)? = when.kind else {
-            throw EngineError.invalidArgument("the daemon cannot carry out this when; it knows schedules", target: "when")
+        switch when.kind {
+        case .schedule(let schedule)?:
+            try validate(schedule, now: now, expires: expires)
+        case .carrier(let carrier)?:
+            try validate(carrier)
+        case .record(let record)?:
+            guard record.jobID.isEmpty || record.protocol.isEmpty else {
+                throw EngineError.invalidArgument("a record when names a decode job or a protocol, not both", target: "when")
+            }
+        case .job(let job)?:
+            guard job.jobID.isEmpty || job.kind.isEmpty else {
+                throw EngineError.invalidArgument("a job when names a job or a kind of job, not both", target: "when")
+            }
+            guard job.kind.isEmpty || jobKinds.contains(job.kind) else {
+                throw EngineError.invalidArgument("\(job.kind) is not a kind of job; the kinds are \(jobKinds.joined(separator: ", "))",
+                                                  target: "when")
+            }
+            guard !job.states.contains(.unspecified) else {
+                throw EngineError.invalidArgument("a job when's states are RUNNING, DEGRADED, COMPLETED, CANCELLED or FAILED", target: "when")
+            }
+        case nil:
+            throw EngineError.invalidArgument("an automation needs a when: a schedule, a carrier, a record or a job", target: "when")
         }
+    }
+
+    static let jobKinds = ["scan", "decode", "record", "monitor"]
+
+    static func validate(_ carrier: Leyline_V1_CarrierTrigger) throws {
+        guard carrier.hasRange, carrier.range.maxHz > carrier.range.minHz else {
+            throw EngineError.invalidArgument("a carrier when needs a frequency range with max above min", target: "when")
+        }
+        guard carrier.minSnrDb >= 0, carrier.minSnrDb.isFinite else {
+            throw EngineError.invalidArgument("min_snr_db is a level in dB, 0 or more", target: "when")
+        }
+        for range in carrier.exclude where range.maxHz < range.minHz {
+            throw EngineError.invalidArgument("an excluded range needs max at or above min", target: "when")
+        }
+        guard carrier.mode != .rawIq else {
+            throw EngineError.invalidArgument("a carrier's mode is what listen and record demodulate; RAW_IQ is not one", target: "when")
+        }
+    }
+
+    static func validate(_ schedule: Leyline_V1_Schedule, now: Int64, expires: Int64) throws {
         switch schedule.kind {
         case .onceAtNs(let at)?:
             guard at > now else { throw EngineError.invalidArgument("once_at_ns is in the past", target: "when") }
@@ -517,21 +661,51 @@ actor AutomationStore {
         }
     }
 
-    static func validate(_ then: [Leyline_V1_AutomationAction]) throws {
+    static func validate(_ then: [Leyline_V1_AutomationAction], when: Leyline_V1_AutomationTrigger) throws {
         guard !then.isEmpty else { throw EngineError.invalidArgument("an automation needs something to do (then)", target: "then") }
-        var wakes = 0
+        var seen: Set<String> = []
         for action in then {
+            guard let word = word(for: action).map({ String($0.prefix { $0 != " " }) }) ?? (action.kind == nil ? nil : "wake") else {
+                throw EngineError.invalidArgument("the daemon cannot carry out this action; it knows wake, listen, record, note and notify",
+                                                  target: "then")
+            }
+            guard seen.insert(word).inserted else {
+                throw EngineError.invalidArgument("an automation does each action once a firing; \(word) is there twice", target: "then")
+            }
             switch action.kind {
             case .wake(let wake)?:
-                wakes += 1
                 guard wake.note.count <= maxNoteCharacters else {
                     throw EngineError.invalidArgument("a wake's note is longer than \(maxNoteCharacters) characters", target: "then")
                 }
-            default:
-                throw EngineError.invalidArgument("the daemon cannot carry out this action; it knows wake", target: "then")
+            case .listen?, .record?:
+                guard case .carrier(let carrier)? = when.kind else {
+                    throw EngineError.invalidArgument("\(word) acts on a carrier, so it needs a carrier when", target: "then")
+                }
+                guard carrier.edge != .down else {
+                    throw EngineError.invalidArgument("\(word) acts on a carrier coming up; with edge DOWN there is nothing to \(word) to",
+                                                      target: "then")
+                }
+            case .note(let note)?:
+                _ = try NoteStore.validName(note.name)
+                guard note.template.count <= AutomationRuntime.maxTemplateCharacters else {
+                    throw EngineError.invalidArgument("a note's template is longer than \(AutomationRuntime.maxTemplateCharacters) characters",
+                                                      target: "then")
+                }
+            case .notify(let notify)?:
+                switch notify.target {
+                case .webhook(let url)?:
+                    guard let parsed = URL(string: url), parsed.scheme == "http" || parsed.scheme == "https", parsed.host != nil else {
+                        throw EngineError.invalidArgument("a webhook is an http or https URL, not \(url)", target: "then")
+                    }
+                case .macosNotification(let on)?:
+                    guard on else { throw EngineError.invalidArgument("notify says neither a webhook nor macos_notification", target: "then") }
+                case nil:
+                    throw EngineError.invalidArgument("notify says neither a webhook nor macos_notification", target: "then")
+                }
+            case nil:
+                break
             }
         }
-        guard wakes <= 1 else { throw EngineError.invalidArgument("an automation wakes the assistant once a firing", target: "then") }
     }
 
     // MARK: Schedules
@@ -573,6 +747,24 @@ actor AutomationStore {
 
     /// The `when` in words: "every 1 h", "daily at 08:00", "once at 2026-11-29 14:00".
     static func describe(_ when: Leyline_V1_AutomationTrigger, timeZone: TimeZone) -> String {
+        switch when.kind {
+        case .carrier(let c)?:
+            let edge = switch c.edge {
+            case .down: "down"
+            case .both: "up or down"
+            default: "up"
+            }
+            let snr = c.minSnrDb == 0 ? CarrierFold.Rules.defaultMinSNRDB : c.minSnrDb
+            return "a carrier \(edge) in \(CapturePlanner.fmt(c.range.minHz)) to \(CapturePlanner.fmt(c.range.maxHz)) at \(String(format: "%.0f", snr)) dB or more"
+        case .record(let r)?:
+            let source = !r.jobID.isEmpty ? r.jobID : !r.protocol.isEmpty ? "the \(r.protocol) decoder" : "any decoder"
+            return "a record from \(source)" + (r.predicate.all.isEmpty ? "" : " that matches")
+        case .job(let j)?:
+            let which = !j.jobID.isEmpty ? j.jobID : !j.kind.isEmpty ? "a \(j.kind) job" : "a job"
+            return "\(which) ending"
+        case .schedule?, nil:
+            break
+        }
         switch when.schedule.kind {
         case .onceAtNs(let at)?:
             return "once at \(clock(at, timeZone: timeZone))"
