@@ -308,6 +308,17 @@ public nonisolated struct Leyline_V1_Automation: @unchecked Sendable {
   /// Clears the value of `radio`. Subsequent reads from it will return its default value.
   public mutating func clearRadio() {_uniqueStorage()._radio = nil}
 
+  /// The recordings its record action made that were kept, as ley://recordings/<job_id> ids,
+  /// newest last: a recording is added when its job ends with something heard (one that heard
+  /// nothing is discarded and never listed), and stays listed after the job is trimmed, a restart
+  /// and the automation's end. The newest 200 are kept. A recording deleted since is still listed;
+  /// Resources.GetResource says whether it is there. Empty for an automation kept before the
+  /// field, whose recordings clients find among the jobs it made.
+  public var recordingIds: [String] {
+    get {_storage._recordingIds}
+    set {_uniqueStorage()._recordingIds = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1081,7 +1092,7 @@ nonisolated extension Leyline_V1_ListenPolicy: SwiftProtobuf._ProtoNameProviding
 
 nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Automation"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}automation_id\0\u{1}name\0\u{3}created_by\0\u{3}created_at_ns\0\u{3}conversation_id\0\u{1}when\0\u{1}then\0\u{3}expires_at_ns\0\u{3}max_firings\0\u{1}state\0\u{1}firings\0\u{3}last_fired_at_ns\0\u{3}next_fire_at_ns\0\u{3}last_result\0\u{1}ended\0\u{3}pending_wake\0\u{1}radio\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}automation_id\0\u{1}name\0\u{3}created_by\0\u{3}created_at_ns\0\u{3}conversation_id\0\u{1}when\0\u{1}then\0\u{3}expires_at_ns\0\u{3}max_firings\0\u{1}state\0\u{1}firings\0\u{3}last_fired_at_ns\0\u{3}next_fire_at_ns\0\u{3}last_result\0\u{1}ended\0\u{3}pending_wake\0\u{1}radio\0\u{3}recording_ids\0")
 
   fileprivate class _StorageClass {
     var _automationID: String = String()
@@ -1101,6 +1112,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
     var _ended: Leyline_V1_AutomationEnd? = nil
     var _pendingWake: Leyline_V1_PendingWake? = nil
     var _radio: Leyline_V1_AutomationRadio? = nil
+    var _recordingIds: [String] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1128,6 +1140,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
       _ended = source._ended
       _pendingWake = source._pendingWake
       _radio = source._radio
+      _recordingIds = source._recordingIds
     }
   }
 
@@ -1163,6 +1176,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
         case 15: try { try decoder.decodeSingularMessageField(value: &_storage._ended) }()
         case 16: try { try decoder.decodeSingularMessageField(value: &_storage._pendingWake) }()
         case 17: try { try decoder.decodeSingularMessageField(value: &_storage._radio) }()
+        case 18: try { try decoder.decodeRepeatedStringField(value: &_storage._recordingIds) }()
         default: break
         }
       }
@@ -1226,6 +1240,9 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
       try { if let v = _storage._radio {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
       } }()
+      if !_storage._recordingIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._recordingIds, fieldNumber: 18)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1252,6 +1269,7 @@ nonisolated extension Leyline_V1_Automation: SwiftProtobuf.Message, SwiftProtobu
         if _storage._ended != rhs_storage._ended {return false}
         if _storage._pendingWake != rhs_storage._pendingWake {return false}
         if _storage._radio != rhs_storage._radio {return false}
+        if _storage._recordingIds != rhs_storage._recordingIds {return false}
         return true
       }
       if !storagesAreEqual {return false}

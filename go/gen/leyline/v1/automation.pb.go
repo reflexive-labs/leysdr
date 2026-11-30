@@ -330,7 +330,14 @@ type Automation struct {
 	PendingWake *PendingWake `protobuf:"bytes,16,opt,name=pending_wake,json=pendingWake,proto3" json:"pending_wake,omitempty"`
 	// For a carrier `when`: the radio it holds or waits for, the carriers up now and what listen
 	// and record are doing. Unset for every other `when`, and once the automation has ended.
-	Radio         *AutomationRadio `protobuf:"bytes,17,opt,name=radio,proto3" json:"radio,omitempty"`
+	Radio *AutomationRadio `protobuf:"bytes,17,opt,name=radio,proto3" json:"radio,omitempty"`
+	// The recordings its record action made that were kept, as ley://recordings/<job_id> ids,
+	// newest last: a recording is added when its job ends with something heard (one that heard
+	// nothing is discarded and never listed), and stays listed after the job is trimmed, a restart
+	// and the automation's end. The newest 200 are kept. A recording deleted since is still listed;
+	// Resources.GetResource says whether it is there. Empty for an automation kept before the
+	// field, whose recordings clients find among the jobs it made.
+	RecordingIds  []string `protobuf:"bytes,18,rep,name=recording_ids,json=recordingIds,proto3" json:"recording_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -480,6 +487,13 @@ func (x *Automation) GetPendingWake() *PendingWake {
 func (x *Automation) GetRadio() *AutomationRadio {
 	if x != nil {
 		return x.Radio
+	}
+	return nil
+}
+
+func (x *Automation) GetRecordingIds() []string {
+	if x != nil {
+		return x.RecordingIds
 	}
 	return nil
 }
@@ -2105,7 +2119,7 @@ var File_leyline_v1_automation_proto protoreflect.FileDescriptor
 const file_leyline_v1_automation_proto_rawDesc = "" +
 	"\n" +
 	"\x1bleyline/v1/automation.proto\x12\n" +
-	"leyline.v1\x1a\x17leyline/v1/common.proto\x1a\x17leyline/v1/decode.proto\x1a\x15leyline/v1/jobs.proto\"\xeb\x05\n" +
+	"leyline.v1\x1a\x17leyline/v1/common.proto\x1a\x17leyline/v1/decode.proto\x1a\x15leyline/v1/jobs.proto\"\x90\x06\n" +
 	"\n" +
 	"Automation\x12#\n" +
 	"\rautomation_id\x18\x01 \x01(\tR\fautomationId\x12\x12\n" +
@@ -2128,7 +2142,8 @@ const file_leyline_v1_automation_proto_rawDesc = "" +
 	"lastResult\x12/\n" +
 	"\x05ended\x18\x0f \x01(\v2\x19.leyline.v1.AutomationEndR\x05ended\x12:\n" +
 	"\fpending_wake\x18\x10 \x01(\v2\x17.leyline.v1.PendingWakeR\vpendingWake\x121\n" +
-	"\x05radio\x18\x11 \x01(\v2\x1b.leyline.v1.AutomationRadioR\x05radio\"\xe8\x01\n" +
+	"\x05radio\x18\x11 \x01(\v2\x1b.leyline.v1.AutomationRadioR\x05radio\x12#\n" +
+	"\rrecording_ids\x18\x12 \x03(\tR\frecordingIds\"\xe8\x01\n" +
 	"\x11AutomationTrigger\x122\n" +
 	"\bschedule\x18\x01 \x01(\v2\x14.leyline.v1.ScheduleH\x00R\bschedule\x126\n" +
 	"\acarrier\x18\x02 \x01(\v2\x1a.leyline.v1.CarrierTriggerH\x00R\acarrier\x123\n" +

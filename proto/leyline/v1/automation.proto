@@ -48,6 +48,13 @@ message Automation {
   // For a carrier `when`: the radio it holds or waits for, the carriers up now and what listen
   // and record are doing. Unset for every other `when`, and once the automation has ended.
   AutomationRadio radio = 17;
+  // The recordings its record action made that were kept, as ley://recordings/<job_id> ids,
+  // newest last: a recording is added when its job ends with something heard (one that heard
+  // nothing is discarded and never listed), and stays listed after the job is trimmed, a restart
+  // and the automation's end. The newest 200 are kept. A recording deleted since is still listed;
+  // Resources.GetResource says whether it is there. Empty for an automation kept before the
+  // field, whose recordings clients find among the jobs it made.
+  repeated string recording_ids = 18;
 }
 
 enum AutomationState {
