@@ -34,6 +34,7 @@ through launchd. `~/Library/Logs/Leyline/leylined.log` says why it stopped.
 
 The app leaves a daemon built from source alone: when `~/Library/LaunchAgents/com.leysdr.daemon.plist`
 exists (`ley daemon install` wrote it), the app registers nothing and connects to that daemon.
+While that daemon is not running, the window offers Start engine, which starts its job.
 Remove it with `ley daemon uninstall` to let the app start its own.
 
 ### `ley` from the app

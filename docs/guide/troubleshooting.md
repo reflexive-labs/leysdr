@@ -24,9 +24,12 @@ stopped and a crash is relaunched; `ley daemon install` is how the daemon comes 
 ([Installing](install.md)).
 
 In the app, a window reading "The engine is not running" has a Restart engine button that does the
-same as `ley daemon start`. One reading "Login Items has the engine switched off" means the daemon
-is switched off in System Settings > General > Login Items & Extensions; its Open Login Items
-button opens that page.
+same as `ley daemon start`; for a daemon built from source and installed with `ley daemon install`
+the button is Start engine, which loads that job into launchd if it is not loaded and starts it.
+One reading "Login Items has the engine switched off" means the daemon is switched off in System
+Settings > General > Login Items & Extensions; its Open Login Items button opens that page. Only
+a daemon that was never installed reads "The daemon is not running" with `ley daemon start` and
+no button.
 
 ## No radio in `ley devices`
 
@@ -47,7 +50,11 @@ button opens that page.
   dongle `IN_USE` with a `0..0dB` gain column while nothing of yours is tuned, means another process
   (SDR++, GQRX, `rtl_tcp`) holds it. Quit that program; the daemon re-checks with a backoff of up to
   60 s (the `usb_claim_interface error` lines in the daemon log are librtlsdr reporting each check),
-  or tune: a capture that opens the dongle clears the flag at once.
+  or tune: a capture that opens the dongle clears the flag at once. The app's device menu names
+  the program ("SDR++ is using the HackRF Pro") when the daemon can tell. One that reads "The
+  engine lost its hold on" the radio means the daemon itself kept a stale handle on it: the menu's
+  Restart engine button, or unplugging the radio and plugging it back in, clears it. "A second
+  Leyline engine (pid N)" means two daemons are running; quit that `leylined` in Activity Monitor.
 - `NOT_ANSWERING` means the radio is still plugged in but failed to answer three times running:
   its USB descriptors read empty, its opens failed, or its stream stopped and would not restart.
   The daemon stops opening it, because each open can make the driver reset it, and a dongle being

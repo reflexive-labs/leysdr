@@ -15,6 +15,13 @@ What changed for someone using Leyline, newest first. Each released version has 
 - **A long transmission is one paragraph in the Decoders log.** A record that continues the one
   above it leaves its time blank (hold the pointer over it to see it) and sits closer, so the
   pieces read as one running text. Each piece is still its own row to select.
+- **A radio another program holds says who, once.** The app's device menu and chip name the
+  holder ("SDR++ is using the HackRF Pro. Quit it, then try again."), and a radio the engine itself
+  kept a stale hold on offers Restart engine. A sweep refused for it says so under its band only,
+  no longer in the strip over the waterfall too, and a refused tune, recording or decoder uses the
+  same sentence.
+- **The app starts a source build's engine.** With `ley daemon install`'s job on disk, "The engine
+  is not running" has a Start engine button instead of telling you to type `ley daemon start`.
 
 ## 0.3.2 (2026-11-12)
 
