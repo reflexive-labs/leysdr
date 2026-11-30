@@ -126,13 +126,13 @@ func (a *Anthropic) Respond(ctx context.Context, system string, tools []ToolDef,
 }
 
 // request is the body: the system prompt and the last tool marked for the cache, so every call
-// after the first reads both from it.
+// after the first reads both from it. A wake's text block goes as plain text, its mark left out.
 func (a *Anthropic) request(system string, tools []ToolDef, messages []Message) messagesRequest {
 	req := messagesRequest{
 		Model:     a.Model,
 		MaxTokens: anthropicMaxTokens,
 		System:    []systemBlock{{Type: "text", Text: system, CacheControl: ephemeral}},
-		Messages:  messages,
+		Messages:  withoutMarks(messages),
 	}
 	for i, t := range tools {
 		e := toolEntry{ToolDef: t}

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+
+	"github.com/reflexive-labs/leysdr/go/internal/words"
 )
 
 // The worker's model transcript on disk (WorkerStart.transcript_path): one Message per line as
@@ -35,10 +37,30 @@ const cutShortResult = "the conversation was interrupted before this call finish
 // GrantRole is the role of a transcript line that holds a grant rather than a message.
 const GrantRole = "grant"
 
+// NoteRole is the role of a transcript line that holds what the gate knows of a note it saw
+// written (Policy.NoteMark), so a resumed worker knows which notes hold only the assistant's own
+// words. It is never a message either.
+const NoteRole = "note"
+
 // grantLine is a grant as the transcript keeps it.
 type grantLine struct {
 	Role  string `json:"role"`
 	Grant Grant  `json:"grant"`
+}
+
+// noteLine is a note's mark as the transcript keeps it.
+type noteLine struct {
+	Role string   `json:"role"`
+	Note NoteMark `json:"note"`
+}
+
+// AppendNoteMark adds m to the transcript at path as one line.
+func AppendNoteMark(path string, m NoteMark) error {
+	line, err := json.Marshal(noteLine{Role: NoteRole, Note: m})
+	if err != nil {
+		return err
+	}
+	return appendLine(path, line)
 }
 
 // AppendGrant adds g to the transcript at path as one line.
@@ -93,38 +115,54 @@ func appendLine(path string, line []byte) error {
 // its result given one that says it was cut short, since the Messages API refuses a tool_use with
 // no tool_result after it. skipped counts the lines that were neither a message nor a grant.
 func LoadTranscript(path string) (messages []Message, skipped int, err error) {
-	messages, _, skipped, err = loadTranscript(path)
-	return messages, skipped, err
+	t, err := loadTranscript(path)
+	return t.messages, t.skipped, err
 }
 
-// loadTranscript is LoadTranscript, and the grants the file holds, in the order they were made.
-func loadTranscript(path string) (messages []Message, grants []Grant, skipped int, err error) {
+// loaded is what a transcript file holds: the messages, the grants and the note marks, each in
+// the order they were written, and how many lines were neither.
+type loaded struct {
+	messages []Message
+	grants   []Grant
+	notes    []NoteMark
+	skipped  int
+}
+
+// loadTranscript is LoadTranscript, with the grants and the note marks the file holds.
+func loadTranscript(path string) (loaded, error) {
+	var t loaded
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, 0, err
+		return t, err
 	}
+	messages := t.messages
 	for _, line := range bytes.Split(raw, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
 		var m struct {
 			Message
-			Grant *Grant `json:"grant"`
+			Grant *Grant    `json:"grant"`
+			Note  *NoteMark `json:"note"`
 		}
 		if json.Unmarshal(line, &m) != nil {
-			skipped++
+			t.skipped++
 			continue
 		}
 		if m.Role == GrantRole && m.Grant != nil && m.Grant.CallID != "" {
-			grants = append(grants, *m.Grant)
+			t.grants = append(t.grants, *m.Grant)
+			continue
+		}
+		if m.Role == NoteRole && m.Note != nil && m.Note.Name != "" {
+			t.notes = append(t.notes, *m.Note)
 			continue
 		}
 		if (m.Role != "user" && m.Role != "assistant") || len(m.Content) == 0 {
-			skipped++
+			t.skipped++
 			continue
 		}
 		if len(messages) == 0 && m.Role != "user" {
-			skipped++
+			t.skipped++
 			continue
 		}
 		if n := len(messages); n > 0 && messages[n-1].Role == m.Role {
@@ -133,7 +171,8 @@ func loadTranscript(path string) (messages []Message, grants []Grant, skipped in
 		}
 		messages = append(messages, m.Message)
 	}
-	return answerDanglingCalls(messages), grants, skipped, nil
+	t.messages = answerDanglingCalls(messages)
+	return t, nil
 }
 
 // answerDanglingCalls gives every tool_use a tool_result in the user message after it, adding the
@@ -179,20 +218,23 @@ func (w *worker) resume() {
 		w.logf("told to resume with no transcript path; starting from an empty transcript")
 		return
 	}
-	messages, grants, skipped, err := loadTranscript(path)
+	t, err := loadTranscript(path)
 	if err != nil {
 		w.logf("cannot read the transcript (%v); starting from an empty one", err)
 		return
 	}
-	for _, g := range grants {
+	for _, g := range t.grants {
 		w.policy.Grant(g)
 	}
-	if skipped > 0 {
-		w.logf("skipped %d unreadable lines of %s", skipped, path)
+	for _, n := range t.notes {
+		w.policy.Mark(n)
 	}
-	w.transcript = messages
-	responses := 0
-	for _, m := range messages {
+	if t.skipped > 0 {
+		w.logf("skipped %d unreadable lines of %s", t.skipped, path)
+	}
+	w.transcript = t.messages
+	responses, wakes := 0, 0
+	for _, m := range t.messages {
 		if m.Role == "assistant" {
 			responses++
 		}
@@ -202,13 +244,32 @@ func (w *worker) resume() {
 				w.calls++
 			case b.Type == "tool_result" && strings.HasPrefix(b.Content, ReceivedPrefix):
 				w.policy.Received()
+			case b.Wake != nil:
+				wakes++
+				if b.Wake.Origin == WakeRadio {
+					w.policy.Received()
+				}
 			}
 		}
 	}
 	if s, ok := w.model.(interface{ Skip(int) }); ok {
 		s.Skip(responses)
 	}
-	w.logf("resumed from %d messages, %d of them the model's, and %d grants", len(messages), responses, len(grants))
+	w.logf("resumed from %d messages, %d of them the model's and %s, and %d grants", len(t.messages), responses, words.Count(wakes, "wake"), len(t.grants))
+}
+
+// recordNote keeps the gate's mark for the note a write_note wrote in the transcript file, so a
+// worker started later knows whether it still holds only the assistant's words.
+func (w *worker) recordNote(res Result) {
+	name, _, ok := noteSize(res.JSON, "")
+	path := w.start.GetTranscriptPath()
+	if !ok || path == "" {
+		return
+	}
+	if err := AppendNoteMark(path, w.policy.Note(name)); err != nil {
+		// The mark holds for this worker; a later one reads the note as received text.
+		w.logf("cannot keep what the gate knows of %s in the transcript: %v", name, err)
+	}
 }
 
 // recordGrant keeps g in the transcript file, so a worker started later for the conversation

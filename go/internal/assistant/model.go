@@ -31,6 +31,47 @@ type Block struct {
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   string          `json:"content,omitempty"`
 	IsError   bool            `json:"is_error,omitempty"`
+	// Wake marks a text block the daemon wrote, not the user: a woken turn's wake block
+	// (UserMessage.origin). It is the worker's own and stays in the transcript file; no provider
+	// is sent it (withoutMarks), and the text the model reads says the same in words.
+	Wake *WakeMark `json:"wake,omitempty"`
+}
+
+// WakeMark is where a woken turn's text came from: the automation, and whether what woke it was
+// the clock or the radio.
+type WakeMark struct {
+	// Origin is "schedule" or "radio" (MessageOrigin SCHEDULE_WAKE, RADIO_WAKE).
+	Origin       string `json:"origin"`
+	AutomationID string `json:"automation_id,omitempty"`
+}
+
+// The origins a WakeMark names.
+const (
+	WakeSchedule = "schedule"
+	WakeRadio    = "radio"
+)
+
+// withoutMarks is the transcript as a provider is sent it: the Messages API refuses a field it
+// does not know, so a wake's mark is left out of a copy. The transcript itself is not changed.
+func withoutMarks(messages []Message) []Message {
+	marked := false
+	for _, m := range messages {
+		for _, b := range m.Content {
+			marked = marked || b.Wake != nil
+		}
+	}
+	if !marked {
+		return messages
+	}
+	out := make([]Message, len(messages))
+	for i, m := range messages {
+		out[i] = Message{Role: m.Role, Content: make([]Block, len(m.Content))}
+		for j, b := range m.Content {
+			b.Wake = nil
+			out[i].Content[j] = b
+		}
+	}
+	return out
 }
 
 // Message is one turn of the transcript as the model sees it: role "user" or "assistant".

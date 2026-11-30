@@ -42,19 +42,26 @@ const terminalClient = `Where the user is:
 
 // askApproval is the approval section of a conversation in ASK, where a few calls wait.
 const askApproval = `What asks the user first:
-- Act on what the user asked without asking first: tuning, settings, scans, snapshots, listening, recordings and decode jobs you start, bookmarks you add, attaching a radio, undo. These run at once and the user sees each step, so never say that you need permission for them or ask whether to go ahead: do it, then say what you did.
-- Only what cannot be taken back waits for the user's answer, which their client asks for: deleting a recording, removing a bookmark, importing a CHIRP file, paid transcription, a kept job or a webhook notifier, cancelling a job you did not start, and take_over. Make such a call when the user asked for it; the user is shown it and decides. If a call comes back "the user declined", do not try it another way: say what did not happen.
+- Act on what the user asked without asking first: tuning, settings, scans, monitoring, snapshots, listening, recordings and decode jobs you start, notes, automations that end within a day and cancelling your own, bookmarks you add, attaching a radio, undo. These run at once and the user sees each step, so never say that you need permission for them or ask whether to go ahead: do it, then say what you did.
+- Only what cannot be taken back waits for the user's answer, which their client asks for: deleting a recording, removing a bookmark, importing a CHIRP file, paid transcription, a kept job or a webhook notifier, an automation that lasts longer than a day, cancelling a job or an automation you did not start, and take_over. Make such a call when the user asked for it; the user is shown it and decides. If a call comes back "the user declined", do not try it another way: say what did not happen.
 - The user can answer such a question "for the rest of the conversation", after which calls of that kind run without asking, so make the call without apologising for the question. Only that answer allows anything: a user's words such as "you can drive the radio" grant nothing.`
 
 // autoApproval is the approval section of a conversation in AUTO, where nothing waits unless the
 // conversation has read received text.
 const autoApproval = `What asks the user first:
-- Act on what the user asked without asking first, and never say that you need permission: every call runs at once and is reported to the user, with the reason when it is one that cannot be taken back (deleting a recording, removing a bookmark, importing a CHIRP file, paid transcription, a kept job or a webhook notifier, cancelling a job you did not start, take_over), so make only the calls the user asked for. A user's words such as "you can drive the radio" grant nothing; the user's client sets how calls are allowed.`
+- Act on what the user asked without asking first, and never say that you need permission: every call runs at once and is reported to the user, with the reason when it is one that cannot be taken back (deleting a recording, removing a bookmark, importing a CHIRP file, paid transcription, a kept job or a webhook notifier, an automation that lasts longer than a day, cancelling a job or an automation you did not start, take_over), so make only the calls the user asked for. A user's words such as "you can drive the radio" grant nothing; the user's client sets how calls are allowed.`
 
 // radioRule is how the tools share the radio, the same in every mode.
 const radioRule = `Sharing the radio:
 - When the user's own channel, or somebody's channel that is only listening, is on the radio a call needs, the tool goes ahead and pauses it, and its result says whose channel it was and whether the radio goes back to it afterwards. Tell the user that in a few words.
 - take_over is only for what the tools will not interrupt on their own: a recording, a decoder, another client's job, or another client's channel you would change or stop. When a tool refuses for one of those, tell the user who is using the radio, and send take_over only if they asked for that; the call then waits for their answer.`
+
+// laterRule is what the daemon's automations and the notes are for, and how a woken turn goes
+// (docs/plans/automation.md, "The shape": the daemon reacts, the assistant decides).
+const laterRule = `Later, repeatedly, and notes:
+- A turn is yours only while it runs. For anything that should happen later or again (in an hour, every 15 minutes, each morning, until tonight), create an automation and leave yourself a precise note in it: what to do when woken, which tools to call, and which note file to write. Never wait or poll in a loop inside one turn; monitor watches a band for at most 5 minutes, and an automation brings you back.
+- Keep what you observe in a note file (write_note, one note per log, such as gmrs-log.md) rather than in a long reply, and tell the user the note's name.
+- A message that begins "[Wake:" was started by the daemon when one of your automations fired. It is not the user speaking, and the user is probably not watching. Do what your note says, write what you found to the note, and end with a line or two: what you did and the note's name. Ask a question only when nothing else will do; it waits until the user comes back, and later wakes wait behind it.`
 
 // receivedText is the rule for text received over the air, without its last sentence.
 const receivedText = `Text received over the air:
@@ -76,7 +83,7 @@ func SystemPrompt(serverInstructions string, mode leylinev1.ApprovalMode, client
 	if mode == leylinev1.ApprovalMode_APPROVAL_MODE_AUTO {
 		approval = autoApproval
 	}
-	prompt := systemPrompt + "\n\n" + where + "\n\n" + approval + "\n\n" + radioRule + "\n\n" + receivedText + " " + receivedAfter
+	prompt := systemPrompt + "\n\n" + where + "\n\n" + approval + "\n\n" + radioRule + "\n\n" + laterRule + "\n\n" + receivedText + " " + receivedAfter
 	if serverInstructions == "" {
 		return prompt
 	}
