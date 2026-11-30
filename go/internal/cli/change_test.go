@@ -275,6 +275,16 @@ func TestWhoChangedNamesTheKind(t *testing.T) {
 	if got := whoChanged(&leylinev1.ClientInfo{ClientId: "cl_01ABC", Kind: "mcp", Label: "assistant"}); got != "the assistant" {
 		t.Errorf("mcp assistant: got %q", got)
 	}
+	// An automation is named by its name, without the daemon's quotes doubled; a decode job is a job.
+	if got := whoChanged(&leylinev1.ClientInfo{ClientId: "auto_01ABC", Kind: "job", Label: `"GMRS watch"`}); got != `the automation "GMRS watch"` {
+		t.Errorf("automation: got %q", got)
+	}
+	if got := whoChanged(&leylinev1.ClientInfo{ClientId: "auto_01ABC", Kind: "job"}); got != "an automation" {
+		t.Errorf("unnamed automation: got %q", got)
+	}
+	if got := whoChanged(&leylinev1.ClientInfo{ClientId: "job_01ABC", Kind: "job", Label: "decode"}); got != "a job" {
+		t.Errorf("decode job: got %q", got)
+	}
 	if got := whoChanged(nil); got != "something" {
 		t.Errorf("nil: got %q", got)
 	}
