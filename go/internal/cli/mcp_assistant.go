@@ -34,6 +34,8 @@ Only one thing can use the radio at a time. Your own channels, the channels of t
 
 help returns the ley help topics, and list_bands and list_presets the names a frequency argument accepts. The bookmarks (list_bookmarks, add_bookmark, remove_bookmark, import_chirp) are the user's own file, shared with the Mac app; import_chirp has dry_run to show what it would write first. watch has no shell notifier; that is for a person to set up. A decode job started without keep ends with this conversation; a recording does not -- it is written to disk and stays there.
 
+monitor watches one band for up to 5 minutes and returns the carriers that came and went; scan sweeps. write_note appends to a note in the daemon's notes folder (ley://notes/<name>, a file the user can open from the app) and read_note reads one back; a note only grows. create_automation makes a rule the daemon carries out on its own until it expires: today a schedule whose action is to wake this conversation with your note. list_automations and cancel_automation manage them.
+
 The detector does not overclaim: a detection is a carrier that stood above the measured noise floor with the looks that saw it; nothing here names a protocol or a station unless a decoder decoded it. Audio and samples never cross this connection: record writes files on the daemon's machine and get_recording hands back their paths. Not available yet: snapshot resources (ley:// store), transcripts of watched audio, signal identification, and external identity lookups.`
 
 // yields reports whether a move of the radio may pause c without take_over, and whether c is the

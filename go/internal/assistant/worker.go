@@ -56,10 +56,11 @@ var cutShort = map[string]struct {
 const usageTimeout = 5 * time.Second
 
 // ToolServerFunc builds the `ley mcp` server for the daemon on socket, dialled with client kind
-// mcp and label assistant; closeServer ends its presence and connection. user is the client the
-// person talking to the assistant is at, read at each call, whose channels the server counts as
-// the user's own; it returns nil until a message names one.
-type ToolServerFunc func(ctx context.Context, socket string, user func() *leylinev1.ClientInfo) (server *mcp.Server, closeServer func(), err error)
+// mcp and label assistant; closeServer ends its presence and connection. conversation is the
+// worker's own, which the automation tools make their wakes for. user is the client the person
+// talking to the assistant is at, read at each call, whose channels the server counts as the
+// user's own; it returns nil until a message names one.
+type ToolServerFunc func(ctx context.Context, socket, conversation string, user func() *leylinev1.ClientInfo) (server *mcp.Server, closeServer func(), err error)
 
 // Options are the worker's streams and what it builds on.
 type Options struct {
@@ -179,7 +180,7 @@ func (w *worker) connect(ctx context.Context) error {
 		// The daemon names its socket in the environment too.
 		w.start.Socket, _ = w.opts.LookupEnv(SocketEnv)
 	}
-	server, closeServer, err := w.opts.NewToolServer(ctx, w.start.GetSocket(), w.user.Load)
+	server, closeServer, err := w.opts.NewToolServer(ctx, w.start.GetSocket(), w.start.GetConversationId(), w.user.Load)
 	if err != nil {
 		return w.fail(leyline.CodeInternal, "the assistant cannot reach the daemon: "+err.Error())
 	}

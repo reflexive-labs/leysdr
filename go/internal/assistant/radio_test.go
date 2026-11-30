@@ -68,6 +68,43 @@ func TestAScanPausesTheAppsChannel(t *testing.T) {
 	}
 }
 
+// A monitor shares the radio as a scan does: the app's channel is paused without a question and
+// the daemon hands the radio back when the watch ends; a decoder on the radio refuses, and
+// take_over then asks.
+func TestAMonitorPausesTheAppsChannelAndADecoderAsks(t *testing.T) {
+	t.Parallel()
+	w := startWorker(t, workerConfig{script: []string{
+		toolLine("monitor", map[string]any{"range": "gmrs-462", "duration_s": 1}),
+		line(map[string]any{"text": "Watched GMRS."}),
+	}})
+	app, _ := w.appClient()
+	w.sayFrom("t1", "watch gmrs for a second", app)
+	turn := w.doneTurn()
+	noRefusal(t, turn)
+	mon := callNamed(turn, "monitor")
+	if !strings.Contains(mon.GetResultText(), "paused your channel on 146.520 MHz while this runs") ||
+		!strings.Contains(mon.GetResultText(), "puts the radio back when it ends") {
+		t.Errorf("the monitor's text: %s", mon.GetResultText())
+	}
+
+	w = startWorker(t, workerConfig{script: []string{
+		toolLine("monitor", map[string]any{"range": "gmrs-462", "duration_s": 1}),
+		toolLine("monitor", map[string]any{"range": "gmrs-462", "duration_s": 1, "take_over": true}),
+		line(map[string]any{"text": "asked"}),
+	}})
+	w.decoding()
+	w.sayFrom("t1", "watch gmrs, even over the decoder", userInfo)
+	call := w.asking()
+	if refused := w.last.GetTools()[0]; !refused.GetIsError() || !strings.Contains(refused.GetResultText(), "take_over: true watches anyway") {
+		t.Errorf("a monitor over a decoder: %v", refused)
+	}
+	if call.GetTool() != "monitor" || !strings.Contains(call.GetReason(), "monitor with take_over takes it from them") {
+		t.Errorf("take_over after the refusal: %v", call)
+	}
+	w.resolve(call.GetCallId(), false)
+	w.doneTurn()
+}
+
 // Somebody else's plain listening does not stop a tune either: it is paused, with no question,
 // and the result says whose channel it was.
 func TestATunePausesAnotherClientsListening(t *testing.T) {
@@ -171,7 +208,7 @@ func TestEveryToolIsClassified(t *testing.T) {
 	w := startWorker(t, workerConfig{script: []string{line(map[string]any{"text": "ok"})}})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	server, closeServer, err := cli.NewAssistantToolServer(ctx, w.sock, nil, nil, w.stderr)
+	server, closeServer, err := cli.NewAssistantToolServer(ctx, w.sock, "conv_classified", nil, nil, w.stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

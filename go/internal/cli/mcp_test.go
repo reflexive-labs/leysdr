@@ -41,8 +41,12 @@ var mcpToolNames = []string{
 	"list_jobs", "get_job", "cancel_job",
 	"set", "stop", "list_bands", "list_presets", "help",
 	"list_bookmarks", "add_bookmark", "remove_bookmark", "import_chirp",
-	"watch", "attach_device",
+	"watch", "attach_device", "monitor", "write_note", "read_note",
 }
+
+// assistantToolNames is what the assistant's server offers besides mcpToolNames: the automation
+// tools, which wake the worker's own conversation and so need one.
+var assistantToolNames = []string{"create_automation", "list_automations", "cancel_automation"}
 
 // mcpToolAnnotations is each tool's kind as the assistant's policy table reads it
 // (docs/plans/ai-features.md, "What the assistant may do"): reading runs, a change the user
@@ -57,7 +61,8 @@ var mcpToolAnnotations = map[string]string{
 	"set": "mutates", "stop": "mutates", "list_bands": "readOnly", "list_presets": "readOnly",
 	"help": "readOnly", "list_bookmarks": "readOnly", "add_bookmark": "mutates",
 	"remove_bookmark": "destructive", "import_chirp": "mutates", "watch": "mutates",
-	"attach_device": "mutates",
+	"attach_device": "mutates", "monitor": "mutates", "write_note": "mutates", "read_note": "readOnly",
+	"create_automation": "mutates", "list_automations": "readOnly", "cancel_automation": "destructive",
 }
 
 // mcpHarness starts a fake daemon, an MCP server dialled to it the way `ley
@@ -77,6 +82,13 @@ func newMCPHarness(t *testing.T) *mcpHarness { return newMCPHarnessWith(t, faked
 // recordings directory, a gate schedule.
 func newMCPHarnessWith(t *testing.T, opts fakedaemon.Options) *mcpHarness {
 	t.Helper()
+	return newMCPHarnessFor(t, opts, "")
+}
+
+// newMCPHarnessFor is the same harness with the assistant's conversation: a server that also
+// offers the automation tools, which wake that conversation.
+func newMCPHarnessFor(t *testing.T, opts fakedaemon.Options, conversation string) *mcpHarness {
+	t.Helper()
 	sock, c := harness(t, opts)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -88,7 +100,7 @@ func newMCPHarnessWith(t *testing.T, opts fakedaemon.Options) *mcpHarness {
 		TermWidth: func() int { return 80 }, TermHeight: func() int { return 24 }, ErrTermWidth: func() int { return 80 },
 	}
 	app.clientKind, app.clientLabel = "mcp", "ley mcp"
-	srv, err := newMCPServer(ctx, app, nil)
+	srv, err := newMCPServerFor(ctx, app, conversation, nil)
 	if err != nil {
 		t.Fatalf("newMCPServer: %v", err)
 	}

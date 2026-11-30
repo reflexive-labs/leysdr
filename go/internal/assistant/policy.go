@@ -5,7 +5,9 @@ package assistant
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
@@ -50,6 +52,21 @@ type Policy struct {
 	// ResolveDecoder turns a decoder name or alias into the decoder's own name, so an alias of
 	// the speech decoder is gated as speech. nil leaves names as given.
 	ResolveDecoder func(name string) (string, error)
+	// Conversation is the worker's own: an automation that wakes it is the assistant's own to
+	// cancel.
+	Conversation string
+	// AutomationConversation names the conversation an automation wakes, for a selector the
+	// cancel_automation tool takes (an id or an id prefix); found is false when the daemon has
+	// no such automation, and the tool's own refusal says so. nil: every automation the
+	// conversation did not make in this worker asks.
+	AutomationConversation func(sel string) (conversation string, found bool, err error)
+	// ownAutomations is every automation a create_automation in this worker made.
+	ownAutomations map[string]bool
+	// cleanNotes is, for each note this conversation wrote to before it read any received text
+	// and nobody else has written to since, its size after that write: a read_note of a note that
+	// is still that size reads only the assistant's own words. Every other note is received text
+	// (docs/dev/assistant.md, "Received text").
+	cleanNotes map[string]uint64
 }
 
 // ReceivedReason is what a question adds once the conversation has read received text.
@@ -62,7 +79,9 @@ const SpeechDecoder = "speech"
 var receivedTools = map[string]bool{"query_records": true, "list_entities": true}
 
 // NewPolicy is a gate for a new conversation.
-func NewPolicy() *Policy { return &Policy{ownJobs: map[string]bool{}, grants: map[string]string{}} }
+func NewPolicy() *Policy {
+	return &Policy{ownJobs: map[string]bool{}, grants: map[string]string{}, ownAutomations: map[string]bool{}, cleanNotes: map[string]uint64{}}
+}
 
 // Received marks the conversation as having read text it cannot trust: records, or a view
 // tool's answer, which may carry decoded text the client shows.
@@ -98,7 +117,16 @@ const (
 	RowCancel   = "cancel another client's job"
 	RowImport   = "import a CHIRP file"
 	RowSpeech   = "paid transcription"
+	// RowLongAutomation is an automation that runs on its own for longer than a day.
+	RowLongAutomation = "make a long-lived automation"
+	// RowCancelAutomation is cancelling an automation another conversation or client made.
+	RowCancelAutomation = "cancel another conversation's automation"
 )
+
+// LongAutomationHours is how long an automation may last before making one asks: one that
+// expires within a day is a short errand of this conversation's, like a recording that ends at its
+// duration; a longer one acts on its own, unwatched, for days.
+const LongAutomationHours = 24
 
 // rows is the table, in the order the reasons are listed when several apply.
 var rows = []row{
@@ -177,6 +205,45 @@ var rows = []row{
 		// depends on how often the squelch opens, and it runs until it is stopped.
 		return "start paid transcription, live and unbounded: every over the channel hears is sent to the speech provider until the job stops", true
 	}},
+	{RowLongAutomation, ClassOutward, false, func(_ *Policy, tool string, args map[string]any) (string, bool) {
+		if tool != "create_automation" {
+			return "", false
+		}
+		hours, _ := args["lasts_hours"].(float64)
+		if hours <= LongAutomationHours {
+			return "", false
+		}
+		return fmt.Sprintf("make the automation %q, which runs on its own for %s, longer than a day, until it expires or is cancelled",
+			strArg(args, "name"), hoursPhrase(hours)), true
+	}},
+	{RowCancelAutomation, ClassOthers, true, func(p *Policy, tool string, args map[string]any) (string, bool) {
+		if tool != "cancel_automation" {
+			return "", false
+		}
+		sel := strings.TrimSpace(strArg(args, "automation"))
+		if p.ownAutomations[sel] {
+			return "", false
+		}
+		if p.AutomationConversation != nil {
+			conv, found, err := p.AutomationConversation(sel)
+			switch {
+			case err != nil:
+				// Fail closed: one that cannot be checked may be somebody else's.
+				return fmt.Sprintf("cancel the automation %s; the assistant could not check whose it is: %v", sel, err), true
+			case !found, conv != "" && conv == p.Conversation:
+				return "", false
+			}
+		}
+		return fmt.Sprintf("cancel the automation %s, which another conversation or client made", sel), true
+	}},
+}
+
+// hoursPhrase is a duration in hours as a person says it: "36 h", "3 days".
+func hoursPhrase(h float64) string {
+	if h >= 48 && math.Mod(h, 24) == 0 {
+		return fmt.Sprintf("%.0f days", h/24)
+	}
+	return strconv.FormatFloat(h, 'f', -1, 64) + " h"
 }
 
 // ToolRows is every tool the model can be offered and the rows that may make a call to it ask;
@@ -200,6 +267,16 @@ var ToolRows = map[string][]string{
 	"delete_recording": {RowDelete},
 	"remove_bookmark":  {RowRemove},
 	"import_chirp":     {RowImport},
+	// A watch of one band, which ends at its duration and hands the radio back.
+	"monitor": {RowTakeOver},
+	// A note only grows, so writing one loses nothing; reading one is received text unless every
+	// word in it is the assistant's own (Policy.ReadsReceived).
+	"write_note": nil, "read_note": nil,
+	// An automation that expires within a day runs; a longer one, and cancelling one another
+	// conversation made, ask.
+	"create_automation": {RowLongAutomation},
+	"list_automations":  nil,
+	"cancel_automation": {RowCancelAutomation},
 }
 
 // RowClass is the class of the row with that name, and false for a name the table lacks.
@@ -377,7 +454,7 @@ func onceOnlyRow(name string) bool {
 
 // Ran updates the gate after a call ran (refused calls are not passed): the jobs this
 // conversation owns, a refusal that names who is using the radio, and received text.
-func (p *Policy) Ran(tool string, _ map[string]any, res Result) {
+func (p *Policy) Ran(tool string, args map[string]any, res Result) {
 	if res.IsError {
 		if strings.Contains(res.Text, "take_over") {
 			p.lastRefusal = res.Text
@@ -393,14 +470,125 @@ func (p *Policy) Ran(tool string, _ map[string]any, res Result) {
 			p.ownJobs[id] = true
 		}
 	}
-	if receivedTools[tool] || hasRecords(res.JSON) {
+	switch tool {
+	case "create_automation":
+		if id := automationID(res.JSON); id != "" {
+			p.ownAutomations[id] = true
+		}
+	case "write_note":
+		p.wroteNote(strArg(args, "text"), res)
+	}
+	if p.ReadsReceived(tool, res) {
 		p.readReceived = true
 	}
 }
 
-// IsReceived reports whether a result carries text received over the air.
+// IsReceived reports whether a result carries text received over the air: records, whatever the
+// tool. A note is Policy.ReadsReceived's, since it depends on who wrote it.
 func IsReceived(tool string, res Result) bool {
 	return !res.IsError && (receivedTools[tool] || hasRecords(res.JSON))
+}
+
+// ReadsReceived reports whether the model reads text it cannot trust in res: IsReceived's, and a
+// read_note of a note whose every byte this conversation did not write before it read received
+// text. A note holds whatever anybody appended (a person, another conversation, an automation's
+// note action quoting a record), so only one the gate saw written whole, and that nobody has
+// added to since, is the assistant's own words.
+func (p *Policy) ReadsReceived(tool string, res Result) bool {
+	if IsReceived(tool, res) {
+		return true
+	}
+	if tool != "read_note" || res.IsError {
+		return false
+	}
+	name, size, ok := noteSize(res.JSON, "note")
+	if !ok {
+		return true
+	}
+	clean, held := p.cleanNotes[name]
+	return !held || clean != size
+}
+
+// NoteMark is what the gate knows of one note: whether it holds only the assistant's own words,
+// and how big it was when it did. The worker keeps it in the transcript, as it keeps a grant.
+type NoteMark struct {
+	Name       string `json:"name"`
+	Clean      bool   `json:"clean"`
+	CleanBytes uint64 `json:"clean_bytes,omitempty"`
+}
+
+// Note is the mark the gate holds for a note.
+func (p *Policy) Note(name string) NoteMark {
+	size, held := p.cleanNotes[name]
+	return NoteMark{Name: name, Clean: held, CleanBytes: size}
+}
+
+// Mark takes a note's mark back from the transcript.
+func (p *Policy) Mark(m NoteMark) {
+	if m.Clean {
+		p.cleanNotes[m.Name] = m.CleanBytes
+	} else {
+		delete(p.cleanNotes, m.Name)
+	}
+}
+
+// wroteNote keeps a write_note's note clean when the write was the assistant's own words onto a
+// note that held only its own words before (or nothing), and the conversation has read no
+// received text: anything the model writes after that may quote it.
+func (p *Policy) wroteNote(text string, res Result) {
+	name, size, ok := noteSize(res.JSON, "")
+	if !ok {
+		return
+	}
+	added := uint64(len(text))
+	if !strings.HasSuffix(text, "\n") {
+		added++ // the daemon ends an append with a newline
+	}
+	if !p.readReceived && size == p.cleanNotes[name]+added {
+		p.cleanNotes[name] = size
+		return
+	}
+	delete(p.cleanNotes, name)
+}
+
+// noteSize reads a Note's name and size from a result's JSON: the top level, or under key.
+func noteSize(raw, key string) (name string, size uint64, ok bool) {
+	msg := json.RawMessage(raw)
+	if key != "" {
+		var parts map[string]json.RawMessage
+		if json.Unmarshal(msg, &parts) != nil || parts[key] == nil {
+			return "", 0, false
+		}
+		msg = parts[key]
+	}
+	var n struct {
+		Name      string      `json:"name"`
+		SizeBytes json.Number `json:"sizeBytes"`
+	}
+	// proto3 JSON writes a uint64 as a string, which json.Number takes; an empty note leaves it
+	// out.
+	if json.Unmarshal(msg, &n) != nil || n.Name == "" {
+		return "", 0, false
+	}
+	if n.SizeBytes != "" {
+		v, err := strconv.ParseUint(string(n.SizeBytes), 10, 64)
+		if err != nil {
+			return "", 0, false
+		}
+		size = v
+	}
+	return n.Name, size, true
+}
+
+// automationID is a result's top-level automationId, the automation a call made.
+func automationID(raw string) string {
+	var a struct {
+		ID string `json:"automationId"`
+	}
+	if json.Unmarshal([]byte(raw), &a) != nil {
+		return ""
+	}
+	return a.ID
 }
 
 // whoIsListening is the part of the last refusal that names what is using the radio, without
