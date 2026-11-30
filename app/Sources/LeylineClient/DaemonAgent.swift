@@ -73,9 +73,13 @@ public enum DaemonAgent {
 
     /// What the empty state says and offers while the daemon cannot be reached, by who owns it.
     public enum Unreachable: Sendable, Equatable {
-        /// No agent of the app's (a source build, a bundle without the daemon, a run with its own
-        /// socket): the daemon is started by hand with `ley daemon start`, and nothing is offered.
+        /// No job the app could start (a bundle without the daemon and no `ley daemon install`,
+        /// a run with its own socket): the daemon is started by hand with `ley daemon start`, and
+        /// nothing is offered.
         case startByHand
+        /// A source build's job is installed (`ley daemon install`'s plist): offer to start it,
+        /// loading the job first when launchd does not have it (`startSteps`).
+        case startEngine
         /// The app's agent is switched off in Login Items: offer System Settings.
         case openLoginItems
         /// The app's agent is on but its daemon does not answer: offer `launchctl kickstart -k`.
@@ -85,14 +89,59 @@ public enum DaemonAgent {
     }
 
     /// Which unreachable state applies, from the agent status read at launch (nil when this run
-    /// touches no agent).
-    public static func unreachable(agentStatus: Status?) -> Unreachable {
+    /// touches no agent) and whether a source build's job is installed (always false for a run
+    /// that touches no agent).
+    public static func unreachable(agentStatus: Status?, sourcePlistExists: Bool = false)
+        -> Unreachable
+    {
         switch agentStatus {
         case .requiresApproval: return .openLoginItems
         case .enabled: return .restartEngine
-        case .notRegistered, .notFound, nil: return .startByHand
+        case .notRegistered, .notFound: return sourcePlistExists ? .startEngine : .startByHand
+        case nil: return .startByHand
         }
     }
+
+    /// Whether the app can restart the daemon for this install: its own agent is on, or a source
+    /// build's job is installed. A run that touches no agent (`agentStatus` nil) restarts nothing.
+    public static func canRestart(agentStatus: Status?, sourcePlistExists: Bool) -> Bool {
+        guard let agentStatus else { return false }
+        return agentStatus == .enabled || sourcePlistExists
+    }
+
+    /// One `launchctl` call of a start or restart.
+    public enum StartStep: Sendable, Equatable {
+        /// `launchctl bootstrap gui/<uid> <plist>`: launchd loads the source build's job.
+        case bootstrap(plist: String)
+        /// `launchctl kickstart [-k] gui/<uid>/com.leysdr.daemon`; `-k` kills a running daemon
+        /// first.
+        case kickstart(restart: Bool)
+    }
+
+    /// The calls that start (or with `restart`, restart) the daemon's job: a job launchd does not
+    /// have is loaded first from `sourcePlist`, when there is one; then the kickstart. A
+    /// bootstrapped job's `RunAtLoad` starts the daemon too, and the kickstart after it is a
+    /// no-op then, so the result does not depend on which got there first.
+    public static func startSteps(jobLoaded: Bool, restart: Bool, sourcePlist: String?)
+        -> [StartStep]
+    {
+        if !jobLoaded, let sourcePlist {
+            return [.bootstrap(plist: sourcePlist), .kickstart(restart: false)]
+        }
+        return [.kickstart(restart: restart)]
+    }
+
+    /// `launchctl`'s arguments for `step`, for the user `uid`.
+    public static func launchctlArguments(_ step: StartStep, uid: UInt32) -> [String] {
+        switch step {
+        case .bootstrap(let plist): return ["bootstrap", "gui/\(uid)", plist]
+        case .kickstart(let restart):
+            return ["kickstart"] + (restart ? ["-k"] : []) + [jobTarget(uid: uid)]
+        }
+    }
+
+    /// The job's launchd service target, `gui/<uid>/com.leysdr.daemon`.
+    public static func jobTarget(uid: UInt32) -> String { "gui/\(uid)/\(label)" }
 
     /// The empty state's words for `unreachable`. The daemon's log is where the agent's plist
     /// (`com.leysdr.daemon.plist`, `--log-file`) writes it.
@@ -104,6 +153,11 @@ public enum DaemonAgent {
             return (
                 "The daemon is not running",
                 "Start it with `ley daemon start`; retrying in \(retryIn)."
+            )
+        case .startEngine:
+            return (
+                "The engine is not running",
+                "Starting it takes a moment; retrying in \(retryIn)."
             )
         case .openLoginItems:
             return (
@@ -124,6 +178,7 @@ public enum DaemonAgent {
     public static func unreachableActionTitle(_ unreachable: Unreachable) -> String? {
         switch unreachable {
         case .startByHand: return nil
+        case .startEngine: return "Start engine"
         case .openLoginItems: return "Open Login Items"
         case .restartEngine: return "Restart engine"
         }

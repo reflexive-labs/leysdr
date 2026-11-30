@@ -85,6 +85,9 @@ final class DecoderSession {
     /// which the session gives; the plan is asked for with them.
     @ObservationIgnored var planInputs:
         ((Leyline_V1_DecoderManifest) -> (hz: UInt64?, windowChannel: String?))?
+    /// A refusal's reason in the window's words, which the session gives: who holds the radio
+    /// when another program does (`AppSession.reason`), else the daemon's message.
+    @ObservationIgnored var reasonOf: ((LeylineError) -> String)?
     @ObservationIgnored private var mirror = MirrorState()
     @ObservationIgnored private var planning: Task<Void, Never>?
     /// Whether the window shows the place, so the feed and the clock run only then.
@@ -172,7 +175,10 @@ final class DecoderSession {
             {
                 letGoStart("its job's event arrived")
                 if j.state == .failed {
-                    notice = "Could not start \(s): \(DecoderPages.detail(j))"
+                    let failure = LeylineError(
+                        code: j.error.code, message: DecoderPages.detail(j),
+                        target: j.error.target)
+                    notice = "Could not start \(s): \(reasonOf?(failure) ?? failure.message)"
                 }
             }
         }
@@ -549,7 +555,8 @@ final class DecoderSession {
             let e = LeylineError(error)
             letGoStart("refused")
             log("decoders", "\(name) refused at \(frequencyHz) Hz: \(e.code) \(e.message)")
-            notice = "Could not start \(name): \(e.message.isEmpty ? e.code : e.message)"
+            notice =
+                "Could not start \(name): \(reasonOf?(e) ?? (e.message.isEmpty ? e.code : e.message))"
         }
     }
 

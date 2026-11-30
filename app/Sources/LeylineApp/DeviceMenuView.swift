@@ -43,7 +43,8 @@ struct DeviceChip: View {
     private var tooltip: String {
         if let f = session.failure { return f.headline + ": " + f.detail }
         return RadioHealth.tooltip(
-            name: name, device: session.device ?? session.state.devices.first)
+            name: name, device: session.device ?? session.state.devices.first,
+            daemonPID: session.state.daemon.pid)
     }
 
     private var name: String {
@@ -63,6 +64,7 @@ struct DeviceChip: View {
         guard session.isLive else { return Theme.recording }
         guard let d = session.device ?? session.state.devices.first else { return Theme.inkFaint }
         if !RadioHealth.isUsable(d) { return Theme.recording }
+        if RadioHolder.isHeldExternally(d) { return Theme.caution }
         if let c = session.capture, c.state == .captureStalled { return Theme.caution }
         return clipping ? Theme.caution : Theme.good
     }
@@ -81,6 +83,9 @@ struct DeviceMenuView: View {
                 }
                 Divider().overlay(Theme.border)
                 sampleRate(d)
+            } else if let held = heldShown {
+                // No capture because another program has the radio: who, and what to do.
+                header(held)
             } else {
                 Text(session.isLive ? "No capture yet: pick a band." : "The daemon is not running.")
                     .font(Theme.Font.label).foregroundStyle(Theme.inkTertiary)
@@ -104,13 +109,17 @@ struct DeviceMenuView: View {
     private func header(_ d: Leyline_V1_DeviceDescriptor) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 7) {
-                Circle().fill(RadioHealth.isUsable(d) ? Theme.good : Theme.recording).frame(
-                    width: 7, height: 7)
+                Circle().fill(
+                    !RadioHealth.isUsable(d)
+                        ? Theme.recording
+                        : RadioHolder.isHeldExternally(d) ? Theme.caution : Theme.good
+                )
+                .frame(width: 7, height: 7)
                 Text(d.model.isEmpty ? d.driver : d.model).font(Theme.Font.menuTitle)
                     .foregroundStyle(Theme.ink)
             }
             Text(
-                "\(RadioHealth.stateWords(d))\(d.serial.isEmpty ? "" : " · serial \(d.serial)")"
+                "\(RadioHealth.stateWords(d, daemonPID: pid))\(d.serial.isEmpty ? "" : " · serial \(d.serial)")"
             )
             .font(Theme.Font.valueSmall).foregroundStyle(Theme.inkMuted)
             // A radio the daemon has stopped opening: what to do, in the daemon's sentence.
@@ -119,7 +128,39 @@ struct DeviceMenuView: View {
                     .font(Theme.Font.footnote).foregroundStyle(Theme.inkTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("devicemenu.advice")
+            } else if let holder = RadioHolder(d, daemonPID: pid) {
+                held(holder, device: d)
             }
+        }
+    }
+
+    private var pid: Int64 { session.state.daemon.pid }
+
+    /// With no capture, the radio another program holds, shown in the menu's head.
+    private var heldShown: Leyline_V1_DeviceDescriptor? {
+        guard session.device == nil else { return nil }
+        return session.state.devices.first(where: RadioHolder.isHeldExternally)
+    }
+
+    /// Another program has the radio: who, what to do, and for the engine's own stale handle a
+    /// restart, when this install's engine is one the app can restart.
+    @ViewBuilder
+    private func held(_ holder: RadioHolder, device d: Leyline_V1_DeviceDescriptor) -> some View {
+        Text(holder.sentence(for: d))
+            .font(Theme.Font.footnote).foregroundStyle(Theme.inkTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("devicemenu.held")
+        if holder.offersRestart, session.canRestartEngine {
+            Button(RadioHolder.restartTitle) {
+                session.deviceMenuShown = false
+                Task { await session.restartForHeldRadio() }
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .padding(.top, 4)
+            .help(
+                "Restarts the engine, which lets go of the radio; running recordings and decoders stop"
+            )
+            .accessibilityIdentifier("devicemenu.held.restart")
         }
     }
 
@@ -146,8 +187,9 @@ struct DeviceMenuView: View {
 
     @ViewBuilder
     private var others: some View {
+        let shown = (session.device ?? heldShown)?.deviceID
         let others = session.state.devices.filter {
-            $0.deviceID != session.device?.deviceID && RadioHealth.isUsable($0)
+            $0.deviceID != shown && RadioHealth.isUsable($0)
         }
         if !others.isEmpty {
             Divider().overlay(Theme.border)

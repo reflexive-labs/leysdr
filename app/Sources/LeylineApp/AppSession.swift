@@ -31,6 +31,9 @@ final class AppSession {
     /// What `SMAppService` reported at launch, read again while the daemon cannot be reached;
     /// nil when this run touches no agent (`LEYLINE_SOCKET` set).
     private(set) var agentStatus: DaemonAgent.Status?
+    /// `ley daemon install`'s job is on disk, read at launch; false when this run touches no
+    /// agent. With it the app can start and restart the source build's daemon too.
+    private(set) var sourcePlistExists = false
     /// An update is installed, but a job was running when the app connected, so the daemon still
     /// runs the old build: the window shows `DaemonAgent.updatedWords` and a Restart button.
     private(set) var engineUpdatePending = false
@@ -814,6 +817,8 @@ final class AppSession {
         /// sent as soon as the id is known (`stopAsked`).
         var jobID = ""
         let row: Band
+        /// The radio swept, whose holder a failed sweep's line names (`RadioHolder.reason`).
+        let deviceID: String
         let startedAt = Date()
         var outcome: SweepOutcome?
         /// Nil when the window had no capture (after Stop listening): the daemon opened its own
@@ -923,20 +928,22 @@ final class AppSession {
     }
 
     /// Which unreachable state the empty state shows while nothing answers on the socket, and so
-    /// which button it offers (`DaemonAgent.unreachable`): `ley daemon start` for a daemon that is
-    /// not the app's, Login Items when the app's agent is switched off there, a restart when it is
-    /// on. Nil when the daemon answers or the failure is another one; a daemon that answers anyway
+    /// which button it offers (`DaemonAgent.unreachable`): Start engine for a source build's
+    /// installed job, `ley daemon start` when there is no job the app could start, Login Items
+    /// when the app's agent is switched off there, a restart when it is on. Nil when the daemon answers or the failure is another one; a daemon that answers anyway
     /// (a source build's, started by hand) is used, and then nothing is said about the agent.
     var emptyUnreachable: DaemonAgent.Unreachable? {
         guard startupError == nil, case .unavailable(let e, _) = connection, e.daemonUnreachable
         else { return nil }
-        return DaemonAgent.unreachable(agentStatus: agentStatus)
+        return DaemonAgent.unreachable(
+            agentStatus: agentStatus, sourcePlistExists: sourcePlistExists)
     }
 
     /// What the empty state's button does for `emptyUnreachable`.
     func runEmptyAction(_ unreachable: DaemonAgent.Unreachable) {
         switch unreachable {
         case .startByHand: break
+        case .startEngine: Task { await startEngine() }
         case .openLoginItems: openLoginItems()
         case .restartEngine: Task { await restartEngine() }
         }
@@ -970,6 +977,9 @@ final class AppSession {
             decoders.connect(daemon)
             decoders.planInputs = { [weak self] m in
                 (self?.decoderFrequency(m), self?.channelID)
+            }
+            decoders.reasonOf = { [weak self] e in
+                self?.reason(e) ?? (e.message.isEmpty ? e.code : e.message)
             }
             decoders.setShown(place == .decoders)
             let mirror = DaemonMirror(connection: daemon)
@@ -1354,7 +1364,9 @@ final class AppSession {
         }
     }
 
-    private func moveToBand(_ band: Band, at hz: UInt64?) async {
+    /// `quietBusy` is a sweep's resume: a radio refused as busy is said once, by the sweep's own
+    /// line under its band or its notice, so the refusal here is logged and not shown again.
+    private func moveToBand(_ band: Band, at hz: UInt64?, quietBusy: Bool = false) async {
         guard !busy, daemon != nil else { return }
         if let why = outOfRangeWords(band) {
             notice = "\(band.name) is \(why)"
@@ -1404,8 +1416,31 @@ final class AppSession {
             }
             await measureSquelch(channel: ch, sampleRate: rate, bandwidthHz: band.bandwidthHz)
         } catch {
-            lastError = LeylineError(error)
+            let e = LeylineError(error)
+            if quietBusy, e.code == Self.deviceBusy {
+                log("session", "select band \(band.name) after the sweep: \(e.code) \(e.message)")
+                return
+            }
+            lastError = explained(e)
         }
+    }
+
+    static let deviceBusy = "DEVICE_BUSY"
+
+    /// A refusal's reason in the window's words: who holds the radio, when another program does
+    /// (`RadioHolder.reason`), else the daemon's message. `deviceID` is the radio acted on; by
+    /// default the window's, else the one it would pick.
+    func reason(_ e: LeylineError, deviceID: String? = nil) -> String {
+        RadioHolder.reason(
+            e, deviceID: deviceID ?? device?.deviceID ?? (try? pickDevice())?.deviceID,
+            devices: state.devices, daemonPID: state.daemon.pid)
+    }
+
+    /// `e` with `reason(_:)` as its message, for the notice strip.
+    private func explained(_ e: LeylineError) -> LeylineError {
+        var e = e
+        e.message = reason(e)
+        return e
     }
 
     /// Where the capture sits so that `hz` is inside it with the channel's width to spare: the
@@ -1641,7 +1676,7 @@ final class AppSession {
             if playbackID == nil, !muted { try await ensureSink(on: ch) }
             log("session", "own channel \(ch.channelID) where \(was.channelID) was")
         } catch {
-            lastError = LeylineError(error)
+            lastError = explained(LeylineError(error))
             log(
                 "session",
                 "no channel of its own where \(was.channelID) was: \(LeylineError(error))")
@@ -1978,7 +2013,7 @@ final class AppSession {
             try await ensureSink(on: ch)
             await measureSquelch(channel: ch, sampleRate: cap.sampleRate, bandwidthHz: bw)
         } catch {
-            lastError = LeylineError(error)
+            lastError = explained(LeylineError(error))
             log("tune", "could not make a channel at \(hz) Hz: \(LeylineError(error))")
         }
     }
@@ -2262,7 +2297,7 @@ final class AppSession {
                 band: Bands.band(containing: hz, in: bands) ?? band)
             guard await pauseForSweep(channel: ch) else { return }
         }
-        sweep = SweepState(row: row, paused: paused)
+        sweep = SweepState(row: row, deviceID: dev.deviceID, paused: paused)
         var req = Leyline_V1_StartJobRequest()
         req.scan = Sweep.config(for: row, in: Bands.builtIn, deviceID: dev.deviceID)
         do {
@@ -2282,8 +2317,8 @@ final class AppSession {
         } catch {
             let e = LeylineError(error)
             log("sweep", "refused on \(row.name): \(e.code) \(e.message)")
-            notice = "Could not sweep \(row.name): \(e.message.isEmpty ? e.code : e.message)"
-            await resumeAfterSweep(paused, row: row)
+            notice = "Could not sweep \(row.name): \(reason(e, deviceID: dev.deviceID))"
+            await resumeAfterSweep(paused, row: row, quietBusy: true)
             sweep = nil
             runAfterSweep()
         }
@@ -2416,15 +2451,27 @@ final class AppSession {
                         "\(job.jobID): scan \(id) could not be read: \(e.code) \(e.message)")
                 }
             }
-            outcome =
+            var from =
                 SweepOutcome.from(job: job, scan: scan, band: s.row, in: Bands.builtIn)
                 ?? .failed(detail: "The sweep ended but its scan could not be read")
+            // A radio another program holds is said in the window's words, here and only here.
+            if case .failed(let detail) = from, job.state == .failed {
+                from = .failed(
+                    detail: RadioHolder.reason(
+                        code: job.error.code, message: detail, target: job.error.target,
+                        deviceID: s.deviceID, devices: state.devices,
+                        daemonPID: state.daemon.pid))
+            }
+            outcome = from
         } else {
             outcome = .failed(detail: "The daemon no longer lists the sweep")
         }
         log("sweep", "\(s.jobID) ended: \(Self.words(of: outcome))")
         sweep?.outcome = outcome
-        await resumeAfterSweep(s.paused, row: s.row)
+        // A failed sweep's reason is its line under the band; the resume does not say it again.
+        var failed = false
+        if case .failed = outcome { failed = true }
+        await resumeAfterSweep(s.paused, row: s.row, quietBusy: failed)
         if case .cancelled = outcome {
             sweep = nil
         } else {
@@ -2439,22 +2486,25 @@ final class AppSession {
     /// listening selects one. Through `moveToBand` and `open(bookmark:in:)` directly, because
     /// `select(band:at:)` would wait on the sweep this ends, and a recording on the radio was
     /// asked about before the sweep, not after it.
-    private func resumeAfterSweep(_ paused: SweepState.Paused?, row: Band) async {
+    /// `quietBusy`: the sweep already said why it failed (`moveToBand`).
+    private func resumeAfterSweep(
+        _ paused: SweepState.Paused?, row: Band, quietBusy: Bool = false
+    ) async {
         if let p = paused {
             if let b = p.bookmark, let band = p.band ?? Bands.band(containing: b.hz, in: bands) {
                 log("sweep", "resuming bookmark \(b.name) at \(b.hz) Hz")
-                await open(bookmark: b, in: band)
+                await open(bookmark: b, in: band, quietBusy: quietBusy)
                 return
             }
             if let band = p.band {
                 log("sweep", "resuming \(band.name) at \(p.hz) Hz")
-                await moveToBand(band, at: p.hz)
+                await moveToBand(band, at: p.hz, quietBusy: quietBusy)
                 return
             }
         }
         let part = part(of: row, near: paused?.hz)
         log("sweep", "selecting \(part.name) after the sweep")
-        await moveToBand(part, at: nil)
+        await moveToBand(part, at: nil, quietBusy: quietBusy)
     }
 
     /// The log's word for an outcome.
@@ -2971,8 +3021,8 @@ final class AppSession {
     /// The band opens the radio at the bookmark's frequency through the band-select path, then
     /// the bookmark's saved settings are applied: a bookmark tuned with no capture, and the
     /// resume after a sweep, which must not ask and must not wait on the sweep it ends.
-    private func open(bookmark: Bookmark, in band: Band) async {
-        await moveToBand(band, at: bookmark.hz)
+    private func open(bookmark: Bookmark, in band: Band, quietBusy: Bool = false) async {
+        await moveToBand(band, at: bookmark.hz, quietBusy: quietBusy)
         if let ch = channel, bookmark.mode != .unspecified {
             let bw =
                 bookmark.bandwidthHz == 0 ? bookmark.mode.defaultBandwidthHz : bookmark.bandwidthHz
@@ -3229,7 +3279,7 @@ final class AppSession {
             let e = LeylineError(error)
             letGoRecordSwitch("refused")
             log("record", "refused at \(c.frequencyHz) Hz from the page: \(e.code) \(e.message)")
-            notice = "Could not record: \(e.message.isEmpty ? e.code : e.message)"
+            notice = "Could not record: \(reason(e))"
         }
     }
 
@@ -3356,7 +3406,7 @@ final class AppSession {
             let e = LeylineError(error)
             letGoRecordSwitch("refused")
             log("record", "refused at \(hz) Hz: \(e.code) \(e.message)")
-            notice = "Could not record: \(e.message.isEmpty ? e.code : e.message)"
+            notice = "Could not record: \(reason(e))"
         }
     }
 
@@ -4890,12 +4940,13 @@ final class AppSession {
         let env = ProcessInfo.processInfo.environment
         guard DaemonAgent.agentApplies(environment: env) else { return }
         let status = EngineAgent.status()
+        let sourcePlist = EngineAgent.sourceBuildPlistExists()
         let launch = DaemonAgent.launch(
-            environment: env, status: status,
-            sourcePlistExists: EngineAgent.sourceBuildPlistExists(),
+            environment: env, status: status, sourcePlistExists: sourcePlist,
             bundledPlistExists: EngineAgent.bundledPlistExists())
-        log("session", "agent: \(status), \(launch)")
+        log("session", "agent: \(status), \(launch)\(sourcePlist ? ", source build's job" : "")")
         agentStatus = status
+        sourcePlistExists = sourcePlist
         guard launch == .register else { return }
         do {
             try EngineAgent.register()
@@ -4932,14 +4983,41 @@ final class AppSession {
 
     /// `launchctl kickstart -k` on the app's agent: the daemon stops, ending every job, and
     /// launchd starts the bundle's binary; the mirror reconnects on its own.
+    /// A source build's job is restarted the same way (`EngineAgent.start`).
     func restartEngine() async {
         engineRestarted = true
         engineUpdatePending = false
         log("session", "restarting leylined \(state.daemon.version) onto this bundle's build")
-        if let failure = await EngineAgent.kickstart() {
+        if let failure = await EngineAgent.start(restart: true, sourcePlist: sourcePlistPath) {
             lastError = LeylineError(
                 code: "RESTART_FAILED", message: "Could not restart the engine: \(failure)")
         }
+    }
+
+    /// The not-running panel's Start engine: a source build's job kickstarted, bootstrapped first
+    /// when launchd does not have it; the mirror connects on its own once it answers.
+    func startEngine() async {
+        log("session", "starting the source build's leylined")
+        if let failure = await EngineAgent.start(restart: false, sourcePlist: sourcePlistPath) {
+            lastError = LeylineError(
+                code: "START_FAILED", message: "Could not start the engine: \(failure)")
+        }
+    }
+
+    /// Whether a restart from the window can work for this install (`DaemonAgent.canRestart`):
+    /// the held radio's Restart engine is offered only then.
+    var canRestartEngine: Bool {
+        DaemonAgent.canRestart(agentStatus: agentStatus, sourcePlistExists: sourcePlistExists)
+    }
+
+    /// The held radio's Restart engine: the daemon's stale handle goes with its process.
+    func restartForHeldRadio() async {
+        log("session", "restarting leylined for its stale hold on the radio")
+        await restartEngine()
+    }
+
+    private var sourcePlistPath: String? {
+        sourcePlistExists ? DaemonAgent.sourceBuildPlist() : nil
     }
 
     /// The update strip's close: the daemon keeps the old build until it next starts.

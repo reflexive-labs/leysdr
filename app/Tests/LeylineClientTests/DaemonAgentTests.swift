@@ -122,8 +122,71 @@ final class DaemonAgentTests: XCTestCase {
             DaemonAgent.unreachable(agentStatus: nil), .startByHand, "a run with its own socket")
     }
 
+    func testASourceBuildsJobIsStartedFromTheWindow() {
+        XCTAssertEqual(
+            DaemonAgent.unreachable(agentStatus: .notRegistered, sourcePlistExists: true),
+            .startEngine)
+        XCTAssertEqual(
+            DaemonAgent.unreachable(agentStatus: .notFound, sourcePlistExists: true), .startEngine)
+        XCTAssertEqual(
+            DaemonAgent.unreachable(agentStatus: .enabled, sourcePlistExists: true),
+            .restartEngine, "the app's own agent is restarted as before")
+        XCTAssertEqual(
+            DaemonAgent.unreachable(agentStatus: .requiresApproval, sourcePlistExists: true),
+            .openLoginItems)
+        XCTAssertEqual(
+            DaemonAgent.unreachable(agentStatus: nil, sourcePlistExists: true), .startByHand,
+            "a run with its own socket starts nothing")
+        let words = DaemonAgent.unreachableWords(.startEngine, retryIn: .seconds(5))
+        XCTAssertEqual(words.headline, "The engine is not running")
+        XCTAssertEqual(words.detail, "Starting it takes a moment; retrying in 5.0 seconds.")
+        XCTAssertEqual(DaemonAgent.unreachableActionTitle(.startEngine), "Start engine")
+    }
+
+    func testARestartIsOfferedOnlyWhereTheAppCanMakeOne() {
+        XCTAssertTrue(DaemonAgent.canRestart(agentStatus: .enabled, sourcePlistExists: false))
+        XCTAssertTrue(DaemonAgent.canRestart(agentStatus: .notRegistered, sourcePlistExists: true))
+        XCTAssertTrue(DaemonAgent.canRestart(agentStatus: .notFound, sourcePlistExists: true))
+        XCTAssertFalse(DaemonAgent.canRestart(agentStatus: .notFound, sourcePlistExists: false))
+        XCTAssertFalse(
+            DaemonAgent.canRestart(agentStatus: .requiresApproval, sourcePlistExists: false),
+            "switched off in Login Items")
+        XCTAssertFalse(DaemonAgent.canRestart(agentStatus: nil, sourcePlistExists: true))
+    }
+
+    func testAJobLaunchdDoesNotHaveIsBootstrappedBeforeTheKickstart() {
+        let plist = "/Users/t/Library/LaunchAgents/com.leysdr.daemon.plist"
+        XCTAssertEqual(
+            DaemonAgent.startSteps(jobLoaded: false, restart: false, sourcePlist: plist),
+            [.bootstrap(plist: plist), .kickstart(restart: false)])
+        XCTAssertEqual(
+            DaemonAgent.startSteps(jobLoaded: false, restart: true, sourcePlist: plist),
+            [.bootstrap(plist: plist), .kickstart(restart: false)],
+            "a job just loaded has no daemon to kill")
+        XCTAssertEqual(
+            DaemonAgent.startSteps(jobLoaded: true, restart: false, sourcePlist: plist),
+            [.kickstart(restart: false)])
+        XCTAssertEqual(
+            DaemonAgent.startSteps(jobLoaded: true, restart: true, sourcePlist: nil),
+            [.kickstart(restart: true)])
+        XCTAssertEqual(
+            DaemonAgent.startSteps(jobLoaded: false, restart: true, sourcePlist: nil),
+            [.kickstart(restart: true)], "the app's agent is SMAppService's to load")
+        XCTAssertEqual(
+            DaemonAgent.launchctlArguments(.bootstrap(plist: plist), uid: 501),
+            ["bootstrap", "gui/501", plist])
+        XCTAssertEqual(
+            DaemonAgent.launchctlArguments(.kickstart(restart: true), uid: 501),
+            ["kickstart", "-k", "gui/501/com.leysdr.daemon"])
+        XCTAssertEqual(
+            DaemonAgent.launchctlArguments(.kickstart(restart: false), uid: 501),
+            ["kickstart", "gui/501/com.leysdr.daemon"])
+    }
+
     func testOnlyASourceBuildIsSentToLey() {
-        let cases: [DaemonAgent.Unreachable] = [.startByHand, .openLoginItems, .restartEngine]
+        let cases: [DaemonAgent.Unreachable] = [
+            .startByHand, .startEngine, .openLoginItems, .restartEngine,
+        ]
         for u in cases {
             let words = DaemonAgent.unreachableWords(u, retryIn: .seconds(3))
             XCTAssertEqual(words.detail.contains("ley daemon start"), u == .startByHand, "\(u)")
