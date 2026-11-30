@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	leylinev1 "github.com/reflexive-labs/leysdr/go/gen/leyline/v1"
 	"github.com/reflexive-labs/leysdr/go/internal/fakedaemon"
+	"github.com/reflexive-labs/leysdr/go/pkg/leyline"
 )
 
 // The line says why the squelch never closes, the channel first and the band plan after, names
@@ -67,7 +69,33 @@ func TestDecodeTakesTheBandPlansMode(t *testing.T) {
 		if got := jobs[0].GetDecode().GetMode(); got != tc.want {
 			t.Errorf("%s at %s: mode %v, want %v", tc.decoder, tc.freq, got, tc.want)
 		}
+		// A detached speech job goes on writing clips into the recordings directory; it is
+		// stopped and seen to end here, so nothing writes there while the temp directory is
+		// removed (the cleanup race that failed this test in full runs).
+		stopJob(t, c, jobs[0].GetJobId())
 	}
+}
+
+// stopJob cancels a job and waits until the daemon lists it as ended.
+func stopJob(t *testing.T, c *leyline.Client, id string) {
+	t.Helper()
+	if _, err := c.Jobs.CancelJob(t.Context(), &leylinev1.JobRef{JobId: id}); err != nil {
+		t.Fatalf("cancel %s: %v", id, err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		jobs, err := c.ListJobs(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		live := false
+		for _, j := range jobs {
+			live = live || (j.GetJobId() == id && isLiveJob(j))
+		}
+		if !live {
+			return
+		}
+	}
+	t.Fatalf("%s did not end", id)
 }
 
 // --channel borrows a channel already open: the job names it and makes none of its own, and the
