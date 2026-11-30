@@ -92,6 +92,12 @@
 # --file-scan-dwell): a file radio sweeps in one step, which otherwise ends in a quarter of a
 # second, too soon to see the sweep or stop it.
 #
+# held_radios: [{model: HackRF One, holder: SDR++, pid: 4242}, {model: M, holder: self}] makes
+# the scene's daemon list each radio as held by that program, or with holder: self by the daemon
+# itself (the stale handle), and never open it (leylined --test-held-radio; docs/dev/
+# engine-internals.md, "Test radios that are held"). A scene with held radios may have no
+# fixtures: the window then has no capture, and the device menu's head is the held radio.
+#
 # threshold is the percentage of compared pixels a snapshot may change and still pass (default
 # 0.1). Goldens live in tmp/goldens/<macOS major.minor>-<arch>/<scene>/<W>x<H>/ and are written only
 # by `make app-check RECORD=1`.
@@ -2461,3 +2467,58 @@ scenes:
       - {cmd: state, expect: {focused: ""}}
       - {cmd: ax, name: tone-ended}
       - {cmd: ley, args: [bookmarks, --json], expect_stdout: '!"name":"Plain"[^}]*"tone"'}
+
+  # A radio another program holds (RadioHolder): the scene's daemon lists a HackRF One that
+  # SDR++ has (held_radios, leylined --test-held-radio) and no other radio, so the window has no
+  # capture: the band the window opens at launch is refused, which the notice strip says in the
+  # holder's sentence. The device chip's tooltip is that sentence; the device menu's head names
+  # the radio, "connected, in use by SDR++" and the sentence, with no Restart engine, which only
+  # the engine's own stale handle offers. Scan band on 2 m is refused for the radio: the reason is
+  # one line under the band in the same words, and the strip is cleared, not said again. The
+  # pictures hold the menu only as far as the window's edge, which the popover runs past.
+  - name: held-radio
+    covers: [RadioHolder.swift, RadioHealth.swift, DeviceMenuView.swift, SidebarView.swift,
+      Sweep.swift]
+    held_radios: [{model: HackRF One, holder: SDR++, pid: 4242}]
+    clock: "19:42"
+    stage:
+      place: radio
+      expanded_band: 2m
+      settle: 2
+    app:
+      - {cmd: hover, identifier: toolbar.device, expect: {tooltip: "SDR++ is using the HackRF One. Quit it, then try again."}}
+      - {cmd: press, identifier: toolbar.device}
+      - {cmd: wait, seconds: 1}
+      - {cmd: state, expect: {popover: device_menu}}
+      - {cmd: ax, name: menu, window: popover}
+      - {cmd: snapshot, name: menu}
+      - {cmd: press, identifier: toolbar.device}
+      - {cmd: wait, seconds: 1}
+      - {cmd: press, identifier: sidebar.band.2m.scan}
+      - {cmd: wait, seconds: 3, expect_log: "sweep: job_.* ended: .*SDR\\+\\+ is using the HackRF One"}
+      # The strip is empty: a notice or an error would come before the empty state's words in
+      # notices, and the tree holds the sentence once, under the band.
+      - {cmd: state, expect: {popover: "", notices.0: "Pick a band to listen. The sidebar's bands set the radio, the mode and the squelch at once."}}
+      - {cmd: ax, name: refused}
+      - {cmd: snapshot, name: refused}
+
+  # The engine's own stale handle on a radio (RadioHolder.staleHandle): the scene's daemon lists
+  # an RTL-SDR Blog V4 it holds itself (holder: self). The device menu's head says the engine
+  # lost its hold on it and to restart the engine or replug the radio. Its Restart engine button
+  # shows only where the app can restart this install's engine (DaemonAgent.canRestart), and a
+  # check run, on a socket of its own, touches no launch agent, so the button is never offered
+  # here: the tree holds the sentence and no devicemenu.held.restart.
+  - name: held-radio-stale
+    covers: [RadioHolder.swift, RadioHealth.swift, DeviceMenuView.swift]
+    held_radios: [{model: RTL-SDR Blog V4, holder: self}]
+    clock: "19:42"
+    stage:
+      place: radio
+      settle: 2
+    app:
+      - {cmd: hover, identifier: toolbar.device, expect: {tooltip: "The engine lost its hold on the RTL-SDR Blog V4. Restart the engine, or unplug the radio and plug it back in."}}
+      - {cmd: press, identifier: toolbar.device}
+      - {cmd: wait, seconds: 1}
+      - {cmd: state, expect: {popover: device_menu}}
+      - {cmd: ax, name: menu, window: popover}
+      - {cmd: snapshot, name: menu}
