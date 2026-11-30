@@ -224,17 +224,24 @@ struct RadioBody: View {
                 .frame(height: Theme.Layout.bandRailHeight)
             Rectangle().fill(Theme.border).frame(height: 1)
             ZStack {
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    // The spectrum's level legend is in the gutter's column, over the
+                    // waterfall's times, and is the spectrum's region with it: its numbers move
+                    // with the floor.
+                    HStack(spacing: 0) {
                         SpectrumView()
-                            .frame(height: Theme.Layout.spectrumHeight)
-                            .stageRegion(.spectrum)
+                        SpectrumGutter()
+                            .frame(width: Theme.Layout.waterfallGutterWidth + 1)
+                    }
+                    .frame(height: Theme.Layout.spectrumHeight)
+                    .stageRegion(.spectrum)
+                    HStack(spacing: 0) {
                         // The seam between them is drawn by the waterfall, over its Metal view:
                         // a line laid here sat under the hosted view's rounded-out frame.
                         WaterfallView()
                             .stageRegion(.waterfall)
+                        gutterColumn
                     }
-                    gutterColumn
                 }
                 if let words = session.emptyWords {
                     EmptyWords(
@@ -258,21 +265,19 @@ struct RadioBody: View {
         return EmptyWords.Action(title: title, run: { session.runEmptyAction(unreachable) })
     }
 
-    /// The waterfall's time gutter, on the right of both charts: beside the waterfall it is the
-    /// gutter, beside the spectrum the spectrum's ground, so the spectrum narrows with the
-    /// waterfall and the two keep one frequency axis (the tuned band, the pointer's hairline and
-    /// a peak line up across the seam). The screens draw the spectrum full width over a narrower
-    /// waterfall; with one axis that would put every frequency at two x positions.
+    /// The waterfall's time gutter, at its right. The spectrum above has its own gutter of the
+    /// same width (`SpectrumGutter`), so the spectrum narrows with the waterfall and the two keep
+    /// one frequency axis (the tuned band, the pointer's hairline and a peak line up across the
+    /// seam), and the two legends, levels over times, keep one column. The screens draw the
+    /// spectrum full width over a narrower waterfall; with one axis that would put every
+    /// frequency at two x positions.
     private var gutterColumn: some View {
-        VStack(spacing: 0) {
-            Theme.ground.frame(height: Theme.Layout.spectrumHeight)
-            HStack(spacing: 0) {
-                Rectangle().fill(Theme.hairline).frame(width: 1)
-                WaterfallGutter()
-            }
-            // The seam the waterfall draws over its Metal view, continued across the gutter.
-            .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+        HStack(spacing: 0) {
+            Rectangle().fill(Theme.hairline).frame(width: 1)
+            WaterfallGutter()
         }
+        // The seam the waterfall draws over its Metal view, continued across the gutter.
+        .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
         .frame(width: Theme.Layout.waterfallGutterWidth + 1)
     }
 }

@@ -11,6 +11,38 @@ import LeylineClient
 import LeylineProto
 import SwiftUI
 
+/// The spectrum's level legend, in the column the waterfall's time gutter has below it: the
+/// window's two ends, the top with its unit, right-aligned as the times are, so the two charts'
+/// legends are one column. Without them the trace has no scale and the max-hold line means
+/// nothing quantitative. Nothing but the ground while there is no row.
+struct SpectrumGutter: View {
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        let feed = session.spectrum
+        let floor =
+            feed.latest.isEmpty || session.capture == nil
+            ? Float.nan
+            : feed.floorDB.isNaN ? SpectrumFold.medianDB(feed.latest) : feed.floorDB
+        VStack(alignment: .trailing, spacing: 0) {
+            if !floor.isNaN {
+                Text(SpectrumView.dbLabel(floor + SpectrumView.aboveFloorDB, unit: true))
+                Spacer(minLength: 0)
+                Text(SpectrumView.dbLabel(floor - SpectrumView.belowFloorDB, unit: false))
+            }
+        }
+        .font(Theme.Font.valueSmall).foregroundStyle(Theme.inkFaint)
+        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+        .padding(.top, 6).padding(.bottom, 5).padding(.trailing, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .background(Theme.ground)
+        .clipped()
+        .allowsHitTesting(false)
+        // As when the canvas drew them: the readings say the levels to VoiceOver.
+        .accessibilityHidden(true)
+    }
+}
+
 struct SpectrumView: View {
     @Environment(AppSession.self) private var session
     @State private var pointer: CGPoint?
@@ -161,7 +193,7 @@ struct SpectrumView: View {
             // the trace, a row above the window's bottom label.
             labels.append(
                 (
-                    Text(verbatim: "floor \(dbLabel(rows.floorDB, unit: false))")
+                    Text(verbatim: "floor \(Self.dbLabel(rows.floorDB, unit: false))")
                         .font(Theme.Font.columnHead).foregroundStyle(Theme.inkFaintest),
                     CGPoint(x: 6, y: ruleY + 2), .topLeading
                 ))
@@ -184,21 +216,6 @@ struct SpectrumView: View {
         }
         let live = trace(latest, columns: columns, size: size, bottom: bottom, top: top)
         ctx.stroke(live, with: .color(Theme.ink), lineWidth: 1.15)
-
-        // The window's two ends, faintly, at the right edge: without them the trace has no
-        // scale and the max-hold line means nothing quantitative.
-        labels.append(
-            (
-                Text(dbLabel(top, unit: true)).font(Theme.Font.valueSmall)
-                    .foregroundStyle(Theme.inkFaint),
-                CGPoint(x: size.width - 8, y: 6), .topTrailing
-            ))
-        labels.append(
-            (
-                Text(dbLabel(bottom, unit: false)).font(Theme.Font.valueSmall)
-                    .foregroundStyle(Theme.inkFaint),
-                CGPoint(x: size.width - 8, y: size.height - 5), .bottomTrailing
-            ))
     }
 
     /// One of the axis's words on a plate of the chart's ground, 2 pt wider than the words on
@@ -225,7 +242,7 @@ struct SpectrumView: View {
     }
 
     /// `−18 dBFS`, `−104`: a real minus sign, the unit on the top label only.
-    private func dbLabel(_ db: Float, unit: Bool) -> String {
+    static func dbLabel(_ db: Float, unit: Bool) -> String {
         let n = String(format: "%.0f", db).replacingOccurrences(of: "-", with: "−")
         return unit ? "\(n) dBFS" : n
     }

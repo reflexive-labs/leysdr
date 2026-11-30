@@ -79,12 +79,17 @@ What changed for someone using Leyline, newest first. Each released version has 
   no longer in the strip over the waterfall too, and a refused tune, recording or decoder uses the
   same sentence. The tune the app makes by itself at launch and on reconnecting no longer repeats
   it in the strip; a tune you ask for still does.
-- **Automations show in the Radio sidebar.** Under the running decoders, each automation the
+- **Automations show in the assistant's panel.** Under the panel's header, each automation the
   daemon keeps is a row: its name, what it waits for and what it does ("Every hour · wakes the
-  assistant"), how often it has fired and when it fires next, and a stop button. One whose
-  assistant is waiting to ask you something says so, and a click opens the assistant on that
-  conversation. One that ended stays for a few minutes, dimmed, saying why. `ley automations`
-  lists the same.
+  assistant"), how often it has fired and when it fires next, and a stop button. They stay there
+  in the Library and Decoders too. One whose assistant is waiting to ask you something says so,
+  and a click opens the assistant on that conversation. One that ended stays for a few minutes,
+  dimmed, saying why. With the panel hidden, its toolbar button carries a dot and says how many
+  are running. With no AI provider set up there is no panel, and an automation made from a
+  terminal shows at the top of the Radio sidebar. `ley automations` lists the same.
+- **The spectrum's levels line up with the waterfall's times.** The level at the top and bottom
+  of the spectrum is written in the column at its right, over the waterfall's `now` and `−10 s`,
+  and the floor is labelled at the left with the `+10` and `+30` lines, clear of the trace.
 - **A note the assistant writes is a card in the panel.** When the assistant writes to or reads
   a note, its step carries the note's name with Open, which opens the file in its usual app, and
   Show in Finder. Both are disabled, saying why, when the file is not on this Mac.
