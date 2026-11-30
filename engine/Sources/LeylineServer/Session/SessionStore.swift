@@ -249,6 +249,10 @@ actor SessionStore {
     var conversationsProvider: (@Sendable () async -> [Leyline_V1_Conversation])?
     /// The `Conversation.seq` last published for each conversation (`publishConversation`).
     var conversationPublishedSeqs: [String: UInt64] = [:]
+    /// Installed by the daemon: the automations `GetState` carries.
+    var automationsProvider: (@Sendable () async -> [Leyline_V1_Automation])?
+    /// The automation store's version last published for each automation (`publishAutomation`).
+    var automationPublishedVersions: [String: UInt64] = [:]
     private var clientGoneHook: (@Sendable (String) async -> Void)?
     /// How long a person's presence claim outlives their last write to a capture while they hold
     /// no channel or live audio sink on it: the don't-disturb window. Tests shorten it.

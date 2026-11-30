@@ -53,6 +53,9 @@ extension SessionStore {
         if capFilter == nil, let provider = conversationsProvider {
             out.conversations = await provider()
         }
+        if capFilter == nil, let provider = automationsProvider {
+            out.automations = await provider()
+        }
         out.eventSeq = at
         return out
     }

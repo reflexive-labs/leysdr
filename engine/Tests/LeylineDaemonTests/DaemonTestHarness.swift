@@ -38,6 +38,7 @@ struct DaemonClients {
     let usage: Leyline_V1_Usage.Client<HTTP2ClientTransport.Posix>
     let assistant: Leyline_V1_Assistant.Client<HTTP2ClientTransport.Posix>
     let notes: Leyline_V1_Notes.Client<HTTP2ClientTransport.Posix>
+    let automations: Leyline_V1_Automations.Client<HTTP2ClientTransport.Posix>
     let daemon: Daemon
     /// The daemon's data directory: `ai.json`, and `secrets/credentials.json` for the test's file store.
     let dataPath: String
@@ -58,6 +59,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
                 decoderSearchPath: [String]? = nil, storePath: String? = nil,
                 recordingsPath: String? = nil, recordingsCapBytes: UInt64 = 20 << 30,
                 leyPath: String? = nil, conversationTiming: ConversationStore.Timing? = nil,
+                automationTiming: AutomationStore.Timing? = nil,
                 fileScanDwellMs: UInt32 = 0, decodeStallAfter: Duration? = nil,
                 captureStallAfter: Duration? = nil, captureReopenAfter: Duration? = nil,
                 _ body: @escaping @Sendable (DaemonClients) async throws -> Void) async throws {
@@ -95,6 +97,7 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
     config.leyPath = leyPath
     config.programLocator = ProgramLocator(directories: [], searchPath: [])
     if let conversationTiming { config.conversationTiming = conversationTiming }
+    if let automationTiming { config.automationTiming = automationTiming }
     config.fileScanDwellMs = fileScanDwellMs
     if let decodeStallAfter { config.decodeStallAfter = decodeStallAfter }
     if let captureStallAfter { config.captureStallAfter = captureStallAfter }
@@ -113,7 +116,8 @@ func withDaemon(dir: String? = nil, presenceGraceNs: UInt64 = 5_000_000_000, shu
                 control: .init(wrapping: client), decoders: .init(wrapping: client), telemetry: .init(wrapping: client),
                 bulk: .init(wrapping: client), jobs: .init(wrapping: client), resources: .init(wrapping: client),
                 credentials: .init(wrapping: client), usage: .init(wrapping: client),
-                assistant: .init(wrapping: client), notes: .init(wrapping: client), daemon: daemon, dataPath: dir + "/data", socketPath: socket
+                assistant: .init(wrapping: client), notes: .init(wrapping: client),
+                automations: .init(wrapping: client), daemon: daemon, dataPath: dir + "/data", socketPath: socket
             )
             do { try await body(clients) } catch { bodyError = error }
         }

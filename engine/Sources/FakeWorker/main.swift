@@ -32,6 +32,9 @@
 //   exit <n>                  exits with status n at once
 //   sleep <ms>                waits
 //   turnid <id>               renames the turn the following lines write
+//   heard                     appends what the UserMessage said of itself: `heard <origin>
+//                             <automation_id or -> views <the view tools offered this turn, or
+//                             none>`, where a wake's no_view_tools offers none
 //   echokey                   the worst a worker can do with its key: puts it as it stands,
 //                             JSON-escaped and percent-encoded into the turn's text, a RUNNING
 //                             call's tool name, call id, arguments and result, and a stderr line
@@ -249,8 +252,9 @@ func split(_ line: String, words count: Int) -> (head: [String], rest: String) {
 
 func nowNs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1e9) }
 
-/// Plays one block as the assistant's answer to the user turn `userTurnID`.
-func play(_ lines: [String], userTurnID: String) {
+/// Plays one block as the assistant's answer to `user`.
+func play(_ lines: [String], user: Leyline_V1_UserMessage) {
+    let userTurnID = user.turnID
     var turn = Leyline_V1_Turn()
     turn.turnID = "t\((Int(userTurnID.dropFirst()) ?? 0) + 1)"
     turn.role = .assistant
@@ -376,6 +380,11 @@ func play(_ lines: [String], userTurnID: String) {
             send()
         case "turnid":
             turn.turnID = rest
+        case "heard":
+            let views = user.noViewTools || start.viewTools.isEmpty ? "none" : start.viewTools.map(\.name).joined(separator: ",")
+            let automation = user.automationID.isEmpty ? "-" : user.automationID
+            turn.text += (turn.text.isEmpty ? "" : " ") + "heard \(user.origin) \(automation) views \(views)"
+            send()
         case "echokey":
             let json = (try? JSONEncoder().encode(secret)).map { String(decoding: $0.dropFirst().dropLast(), as: UTF8.self) } ?? ""
             let url = secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
@@ -411,7 +420,7 @@ while true {
     guard let event = inbox.next() else { continue }
     // Only a user message starts a turn; anything else between turns has nothing to act on.
     guard case .user(let user)? = event.event else { continue }
-    play(blockIndex < blocks.count ? blocks[blockIndex] : [], userTurnID: user.turnID)
+    play(blockIndex < blocks.count ? blocks[blockIndex] : [], user: user)
     blockIndex += 1
     noteTurn("t\((Int(user.turnID.dropFirst()) ?? 0) + 1)")
 }
