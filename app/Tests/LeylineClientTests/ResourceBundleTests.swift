@@ -37,6 +37,18 @@ final class ResourceBundleTests: XCTestCase {
         XCTAssertEqual(ResourceBundle.find("bands.json", in: dirs)?.path, want.path)
     }
 
+    /// The Swift Build system writes the bundle as a macOS bundle, its files under
+    /// Contents/Resources.
+    func testAMacBundleLayoutIsFound() throws {
+        let b = root.appendingPathComponent(
+            "debug/LeylineApp_LeylineClient.bundle/Contents/Resources")
+        try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
+        let want = b.appendingPathComponent("bands.json")
+        try Data("[]".utf8).write(to: want)
+        let dirs = [root.appendingPathComponent("debug")]
+        XCTAssertEqual(ResourceBundle.find("bands.json", in: dirs)?.path, want.path)
+    }
+
     func testLinuxResourcesDirectoryBesideTheExecutable() throws {
         let want = try place("LeylineApp_LeylineClient.resources", in: "debug")
         let dirs = [root.appendingPathComponent("nowhere"), root.appendingPathComponent("debug")]

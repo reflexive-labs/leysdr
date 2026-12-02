@@ -156,7 +156,10 @@ otool -l "$out/Contents/MacOS/LeylineApp" | grep -q '@executable_path/../Framewo
 # Bundle.module accessor does not look there, so a bundle missing from it would leave the app
 # without its bands on every Mac but this one; the check makes that a failed build instead.
 for b in "$bin"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$out/Contents/Resources/"; done
+# The file is at the bundle's root from SwiftPM's own build system and under Contents/Resources from
+# the Swift Build system (the default from Swift 6.4); the app looks in both (ResourceBundle.swift).
 [ -f "$out/Contents/Resources/LeylineApp_LeylineClient.bundle/bands.json" ] \
+  || [ -f "$out/Contents/Resources/LeylineApp_LeylineClient.bundle/Contents/Resources/bands.json" ] \
   || die "$out/Contents/Resources has no LeylineApp_LeylineClient.bundle/bands.json; the app would have no band table (make bands-json, then build again)"
 # The icon is drawn at bundle time rather than checked in (docs/design/brand/README.md);
 # Info.plist names it as CFBundleIconFile. Without iconutil the bundle gets the generic icon.

@@ -15,6 +15,10 @@ enum ResourceBundle {
     /// macOS and `.resources` on Linux.
     static let name = "LeylineApp_LeylineClient"
     static let extensions = ["bundle", "resources"]
+    /// Where a file sits inside the bundle: at its root (SwiftPM's own build system) or under
+    /// `Contents/Resources` (the Swift Build system, the default from Swift 6.4, which writes a
+    /// macOS bundle with an Info.plist).
+    static let layouts = ["", "Contents/Resources/"]
 
     /// The directories to look in, in order: the app's `Contents/Resources`, the app's root,
     /// beside the executable (`swift run`, a Linux test binary), and beside the bundle this code
@@ -35,8 +39,11 @@ enum ResourceBundle {
         let fm = FileManager.default
         for dir in directories {
             for ext in extensions {
-                let url = dir.appendingPathComponent("\(name).\(ext)").appendingPathComponent(file)
-                if fm.fileExists(atPath: url.path) { return url }
+                let bundle = dir.appendingPathComponent("\(name).\(ext)")
+                for inside in layouts {
+                    let url = bundle.appendingPathComponent(inside + file)
+                    if fm.fileExists(atPath: url.path) { return url }
+                }
             }
         }
         return nil
