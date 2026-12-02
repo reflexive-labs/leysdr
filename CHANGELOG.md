@@ -31,6 +31,11 @@ What changed for someone using Leyline, newest first. Each released version has 
   channel for it to move, an automation's listen opened one of its own and left it playing noise
   after the carrier dropped. That channel now closes with the carrier, and when the assistant
   already tuned a channel for you the automation moves that one instead of opening a second.
+- **Fixed: a long-running automation's SNR and on-air share went stale.** An automation that
+  watched a band for hours kept every carrier it had ever seen, so the share of time on air in
+  its notes fell toward 0% and a weak signal could be given the SNR of a stronger one that had
+  used the frequency before. A carrier is now forgotten once it has been gone for the hang time,
+  and each transmission is measured on its own.
 - **An automation watches a band while you listen inside it.** Listening on GMRS channel 18 no
   longer makes an automation on the 462 MHz channels wait: when your channel and the band fit
   in one capture, the daemon moves the radio's centre under your channel, which stays where it
